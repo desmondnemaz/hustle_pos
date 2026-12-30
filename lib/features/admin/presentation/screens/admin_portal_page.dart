@@ -512,41 +512,70 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                               PosErrorBanner(message: _error!),
                               const SizedBox(height: AppSpacing.md),
                             ],
-                            Wrap(
-                              spacing: AppSpacing.sm,
-                              runSpacing: AppSpacing.sm,
-                              children: [
-                                _SummaryMetricCard(
-                                  label: 'Total Shops',
-                                  value: '$totalCount',
-                                  color: colors.primary,
-                                  bgColor: colors.primaryContainer,
-                                ),
-                                _SummaryMetricCard(
-                                  label: 'Pending',
-                                  value: '$pendingCount',
-                                  color: posColors.warning,
-                                  bgColor: posColors.warningContainer,
-                                ),
-                                _SummaryMetricCard(
-                                  label: 'Pro / Waived',
-                                  value: '$proOrWaivedCount',
-                                  color: posColors.success,
-                                  bgColor: posColors.successContainer,
-                                ),
-                                _SummaryMetricCard(
-                                  label: 'Free',
-                                  value: '$freeCount',
-                                  color: posColors.info,
-                                  bgColor: posColors.infoContainer,
-                                ),
-                                _SummaryMetricCard(
-                                  label: 'Suspended',
-                                  value: '$suspendedCount',
-                                  color: posColors.danger,
-                                  bgColor: posColors.dangerContainer,
-                                ),
-                              ],
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final columns =
+                                    constraints.maxWidth >= 680 ? 4 : 2;
+                                const spacing = AppSpacing.sm;
+                                final cardWidth = (constraints.maxWidth -
+                                        (columns - 1) * spacing) /
+                                    columns;
+                                return Wrap(
+                                  spacing: spacing,
+                                  runSpacing: spacing,
+                                  children: [
+                                    _SummaryMetricCard(
+                                      width: cardWidth,
+                                      icon: Icons.storefront_rounded,
+                                      label: 'All Shops',
+                                      value: '$totalCount',
+                                      color: colors.primary,
+                                      bgColor: colors.primaryContainer,
+                                      selected: _filter == _ShopFilter.all,
+                                      onTap: () => setState(
+                                        () => _filter = _ShopFilter.all,
+                                      ),
+                                    ),
+                                    _SummaryMetricCard(
+                                      width: cardWidth,
+                                      icon: Icons.hourglass_top_rounded,
+                                      label: 'Pending',
+                                      value: '$pendingCount',
+                                      color: posColors.warning,
+                                      bgColor: posColors.warningContainer,
+                                      selected: _filter == _ShopFilter.pending,
+                                      onTap: () => setState(
+                                        () => _filter = _ShopFilter.pending,
+                                      ),
+                                    ),
+                                    _SummaryMetricCard(
+                                      width: cardWidth,
+                                      icon: Icons.workspace_premium_rounded,
+                                      label: 'Pro / Waived',
+                                      value: '$proOrWaivedCount',
+                                      color: posColors.success,
+                                      bgColor: posColors.successContainer,
+                                      selected: _filter == _ShopFilter.pro,
+                                      onTap: () => setState(
+                                        () => _filter = _ShopFilter.pro,
+                                      ),
+                                    ),
+                                    _SummaryMetricCard(
+                                      width: cardWidth,
+                                      icon: Icons.block_rounded,
+                                      label: 'Suspended',
+                                      value: '$suspendedCount',
+                                      color: posColors.danger,
+                                      bgColor: posColors.dangerContainer,
+                                      selected:
+                                          _filter == _ShopFilter.suspended,
+                                      onTap: () => setState(
+                                        () => _filter = _ShopFilter.suspended,
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                             const SizedBox(height: AppSpacing.md),
                             TextField(
@@ -580,7 +609,10 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                   ),
                                   _buildFilterChip('Pro', _ShopFilter.pro),
                                   _buildFilterChip('Waived', _ShopFilter.waived),
-                                  _buildFilterChip('Free', _ShopFilter.free),
+                                  _buildFilterChip(
+                                    'Free ($freeCount)',
+                                    _ShopFilter.free,
+                                  ),
                                   _buildFilterChip(
                                       'Rejected', _ShopFilter.rejected),
                                   _buildFilterChip(
@@ -910,47 +942,88 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
 
 class _SummaryMetricCard extends StatelessWidget {
   const _SummaryMetricCard({
+    required this.width,
+    required this.icon,
     required this.label,
     required this.value,
     required this.color,
     required this.bgColor,
+    required this.selected,
+    required this.onTap,
   });
 
+  final double width;
+  final IconData icon;
   final String label;
   final String value;
   final Color color;
   final Color bgColor;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 140),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
+    return SizedBox(
+      width: width,
+      child: Material(
         color: bgColor,
         borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            value,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w800,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+              border: Border.all(
+                color: selected ? color : Colors.transparent,
+                width: 1.5,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  ),
+                  child: Icon(icon, color: color, size: 20),
                 ),
-          ),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w600,
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        value,
+                        style:
+                            Theme.of(context).textTheme.titleLarge?.copyWith(
+                                  color: color,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                      ),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: color,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                      ),
+                    ],
+                  ),
                 ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1002,21 +1075,53 @@ class _ShopAdminCard extends StatelessWidget {
     }
 
     final dateFmt = DateFormat('MMM d, y HH:mm');
+    final shortId = shop.id.length >= 8 ? shop.id.substring(0, 8) : shop.id;
 
     return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  ),
+                  child: Icon(
+                    Icons.storefront_rounded,
+                    color: badgeColor,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
                 Expanded(
-                  child: Text(
-                    shop.businessName,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        shop.businessName,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        'ID #$shortId',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 Container(
@@ -1038,133 +1143,216 @@ class _ShopAdminCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.xs),
-            if (shop.ownerName != null && shop.ownerName!.isNotEmpty)
-              Text(
-                'Owner: ${shop.ownerName}'
-                '${shop.ownerPhone != null && shop.ownerPhone!.isNotEmpty ? ' • ${shop.ownerPhone}' : ''}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            if (shop.ownerEmail != null && shop.ownerEmail!.isNotEmpty)
-              Text(
-                'Email: ${shop.ownerEmail}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            if (shop.registrationNotes != null &&
-                shop.registrationNotes!.isNotEmpty)
-              Text(
-                'Notes: ${shop.registrationNotes}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontStyle: FontStyle.italic,
-                ),
-              ),
-            Text(
-              'Shop ID: ${shop.id}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-            if (shop.subscriptionExpiresAt != null)
-              Text(
-                'Pro expires: ${dateFmt.format(shop.subscriptionExpiresAt!.toLocal())}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            if (shop.isWaived &&
-                shop.waiverReason != null &&
-                shop.waiverReason!.isNotEmpty)
-              Text(
-                'Waiver reason: ${shop.waiverReason}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: posColors.success,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            if (shop.lastSyncedAt != null)
-              Text(
-                'Last synced: ${dateFmt.format(shop.lastSyncedAt!.toLocal())}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
             const SizedBox(height: AppSpacing.sm),
-            if (shop.isPendingApproval || shop.isRejected) ...[
-              Wrap(
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xs,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  FilledButton.icon(
-                    onPressed: busy ? null : onApprovePro,
-                    icon: const Icon(Icons.verified_rounded, size: 18),
-                    label: const Text('Approve + Pro (+30d)'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : onApproveFree,
-                    icon: const Icon(Icons.check_rounded, size: 18),
-                    label: const Text('Approve (Free)'),
-                  ),
-                  if (shop.isPendingApproval)
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: posColors.danger,
-                        side: BorderSide(color: posColors.danger),
-                      ),
-                      onPressed: busy ? null : onReject,
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                      label: const Text('Reject'),
+                  if (shop.ownerName != null && shop.ownerName!.isNotEmpty)
+                    _InfoLine(
+                      icon: Icons.person_outline_rounded,
+                      text: '${shop.ownerName}'
+                          '${shop.ownerPhone != null && shop.ownerPhone!.isNotEmpty ? ' • ${shop.ownerPhone}' : ''}',
                     ),
+                  if (shop.ownerEmail != null && shop.ownerEmail!.isNotEmpty)
+                    _InfoLine(
+                      icon: Icons.email_outlined,
+                      text: shop.ownerEmail!,
+                    ),
+                  if (shop.registrationNotes != null &&
+                      shop.registrationNotes!.isNotEmpty)
+                    _InfoLine(
+                      icon: Icons.notes_rounded,
+                      text: shop.registrationNotes!,
+                    ),
+                  if (shop.subscriptionExpiresAt != null)
+                    _InfoLine(
+                      icon: Icons.event_available_outlined,
+                      text:
+                          'Pro until ${dateFmt.format(shop.subscriptionExpiresAt!.toLocal())}',
+                    ),
+                  if (shop.isWaived &&
+                      shop.waiverReason != null &&
+                      shop.waiverReason!.isNotEmpty)
+                    _InfoLine(
+                      icon: Icons.verified_user_outlined,
+                      text: 'Waiver: ${shop.waiverReason}',
+                      color: posColors.success,
+                    ),
+                  _InfoLine(
+                    icon: Icons.sync_rounded,
+                    text: shop.lastSyncedAt != null
+                        ? 'Last synced ${dateFmt.format(shop.lastSyncedAt!.toLocal())}'
+                        : 'Not synced yet',
+                  ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.xs),
-            ],
-            Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
               children: [
-                FilledButton.tonalIcon(
-                  onPressed: busy ? null : onActivatePro,
-                  icon: const Icon(Icons.workspace_premium_rounded, size: 18),
-                  label: const Text('Pro (+30d)'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: busy ? null : onWaive,
-                  icon: const Icon(Icons.verified_user_outlined, size: 18),
-                  label: const Text('Waive Fee'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: busy ? null : onSetFree,
-                  icon: const Icon(Icons.money_off_rounded, size: 18),
-                  label: const Text('Set Free'),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor:
-                        shop.isSuspended ? posColors.success : posColors.danger,
-                    side: BorderSide(
-                      color: shop.isSuspended
-                          ? posColors.success
-                          : posColors.danger,
+                if (shop.isPendingApproval || shop.isRejected) ...[
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: busy ? null : onApprovePro,
+                      icon: const Icon(Icons.verified_rounded, size: 18),
+                      label: const Text('Approve + Pro'),
                     ),
                   ),
-                  onPressed: busy ? null : onToggleSuspend,
-                  icon: Icon(
-                    shop.isSuspended
-                        ? Icons.check_circle_outline_rounded
-                        : Icons.block_rounded,
-                    size: 18,
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: busy ? null : onApproveFree,
+                      icon: const Icon(Icons.check_rounded, size: 18),
+                      label: const Text('Approve Free'),
+                    ),
                   ),
-                  label: Text(shop.isSuspended ? 'Unsuspend' : 'Suspend'),
+                ] else if (shop.isSuspended) ...[
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: busy ? null : onToggleSuspend,
+                      icon: const Icon(
+                        Icons.check_circle_outline_rounded,
+                        size: 18,
+                      ),
+                      label: const Text('Unsuspend'),
+                    ),
+                  ),
+                ] else ...[
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: busy ? null : onActivatePro,
+                      icon: const Icon(
+                        Icons.workspace_premium_rounded,
+                        size: 18,
+                      ),
+                      label: const Text('Pro (+30d)'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: busy ? null : onWaive,
+                      icon: const Icon(Icons.verified_user_outlined, size: 18),
+                      label: const Text('Waive Fee'),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: AppSpacing.xs),
+                PopupMenuButton<String>(
+                  tooltip: 'More actions',
+                  enabled: !busy,
+                  icon: const Icon(Icons.more_vert_rounded),
+                  onSelected: (action) async {
+                    switch (action) {
+                      case 'pro':
+                        onActivatePro();
+                        break;
+                      case 'waive':
+                        onWaive();
+                        break;
+                      case 'free':
+                        onSetFree();
+                        break;
+                      case 'reject':
+                        onReject();
+                        break;
+                      case 'suspend':
+                        onToggleSuspend();
+                        break;
+                      case 'copy_id':
+                        await Clipboard.setData(ClipboardData(text: shop.id));
+                        if (!context.mounted) return;
+                        PosFeedback.showSuccess(
+                          context,
+                          'Shop ID copied to clipboard.',
+                        );
+                        break;
+                    }
+                  },
+                  itemBuilder: (ctx) => [
+                    if (shop.isPendingApproval)
+                      PopupMenuItem(
+                        value: 'reject',
+                        child: Text(
+                          'Reject Registration',
+                          style: TextStyle(color: posColors.danger),
+                        ),
+                      ),
+                    if (!shop.isPendingApproval && !shop.isRejected)
+                      const PopupMenuItem(
+                        value: 'free',
+                        child: Text('Set Free Plan'),
+                      ),
+                    if (shop.isSuspended) ...[
+                      const PopupMenuItem(
+                        value: 'pro',
+                        child: Text('Extend Pro (+30d)'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'waive',
+                        child: Text('Waive Fee'),
+                      ),
+                    ] else
+                      PopupMenuItem(
+                        value: 'suspend',
+                        child: Text(
+                          'Suspend Shop',
+                          style: TextStyle(color: posColors.danger),
+                        ),
+                      ),
+                    const PopupMenuItem(
+                      value: 'copy_id',
+                      child: Text('Copy Full Shop ID'),
+                    ),
+                  ],
                 ),
               ],
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({
+    required this.icon,
+    required this.text,
+    this.color,
+  });
+
+  final IconData icon;
+  final String text;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveColor =
+        color ?? Theme.of(context).colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: effectiveColor),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: effectiveColor,
+                    fontWeight: color != null ? FontWeight.w600 : null,
+                  ),
+            ),
+          ),
+        ],
       ),
     );
   }
