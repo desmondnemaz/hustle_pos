@@ -24,7 +24,7 @@ class AdminPortalPage extends StatefulWidget {
   State<AdminPortalPage> createState() => _AdminPortalPageState();
 }
 
-enum _ShopFilter { all, pro, waived, free, suspended }
+enum _ShopFilter { all, pending, pro, waived, free, rejected, suspended }
 
 class _AdminPortalPageState extends State<AdminPortalPage> {
   bool _loading = true;
@@ -105,11 +105,16 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     return _shops.where((shop) {
       final matchesFilter = switch (_filter) {
         _ShopFilter.all => true,
+        _ShopFilter.pending => !shop.isSuspended && shop.isPendingApproval,
         _ShopFilter.pro =>
           !shop.isSuspended && !shop.isWaived && shop.hasProAccess,
-        _ShopFilter.waived => !shop.isSuspended && shop.isWaived,
+        _ShopFilter.waived => !shop.isSuspended && !shop.isRejected && shop.isWaived,
         _ShopFilter.free =>
-          !shop.isSuspended && !shop.isWaived && !shop.hasProAccess,
+          !shop.isSuspended &&
+              shop.isApproved &&
+              !shop.isWaived &&
+              !shop.hasProAccess,
+        _ShopFilter.rejected => !shop.isSuspended && shop.isRejected,
         _ShopFilter.suspended => shop.isSuspended,
       };
       if (!matchesFilter) return false;
@@ -117,6 +122,10 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       return shop.businessName.toLowerCase().contains(q) ||
           shop.id.toLowerCase().contains(q) ||
           shop.ownerUserId.toLowerCase().contains(q) ||
+          (shop.ownerName?.toLowerCase().contains(q) ?? false) ||
+          (shop.ownerPhone?.toLowerCase().contains(q) ?? false) ||
+          (shop.ownerEmail?.toLowerCase().contains(q) ?? false) ||
+          (shop.registrationNotes?.toLowerCase().contains(q) ?? false) ||
           (shop.waiverReason?.toLowerCase().contains(q) ?? false);
     }).toList();
   }
@@ -262,6 +271,61 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     );
   }
 
+  Future<void> _approveShop(
+    CloudShopRecord shop, {
+    bool withPro = false,
+  }) async {
+    final nowUtc = DateTime.now().toUtc();
+    final nextExpiry = nowUtc.add(const Duration(days: 30));
+    final formatted = DateFormat('MMM d, y').format(nextExpiry.toLocal());
+
+    final confirmed = await PosFeedback.confirm(
+      context,
+      title: withPro ? 'Approve Shop + Pro (+30d)' : 'Approve Shop (Free)',
+      message: withPro
+          ? 'Approve "${shop.businessName}" and activate Pro Cloud Sync until $formatted?'
+          : 'Approve "${shop.businessName}" on the Free plan?',
+      confirmLabel: withPro ? 'Approve + Pro' : 'Approve',
+    );
+    if (!confirmed || !mounted) return;
+
+    await _updateShop(
+      shop,
+      {
+        'approval_status': 'approved',
+        'approved_at': nowUtc.toIso8601String(),
+        'is_suspended': false,
+        if (withPro) ...{
+          'plan': 'pro',
+          'subscription_expires_at': nextExpiry.toIso8601String(),
+        },
+      },
+      withPro
+          ? '${shop.businessName} approved with Pro until $formatted.'
+          : '${shop.businessName} approved.',
+    );
+  }
+
+  Future<void> _rejectShop(CloudShopRecord shop) async {
+    final confirmed = await PosFeedback.confirm(
+      context,
+      title: 'Reject Registration',
+      message:
+          'Reject "${shop.businessName}"? Their local offline POS will still work, but Cloud Backup & Sync will remain disabled.',
+      confirmLabel: 'Reject',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    await _updateShop(
+      shop,
+      {
+        'approval_status': 'rejected',
+      },
+      '${shop.businessName} rejected.',
+    );
+  }
+
   Future<void> _toggleSuspend(CloudShopRecord shop) async {
     final suspending = !shop.isSuspended;
     final confirmed = await PosFeedback.confirm(
@@ -291,10 +355,13 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     final posColors = context.posColors;
 
     final totalCount = _shops.length;
+    final pendingCount =
+        _shops.where((s) => !s.isSuspended && s.isPendingApproval).length;
     final proOrWaivedCount =
         _shops.where((s) => !s.isSuspended && s.hasProAccess).length;
-    final freeCount =
-        _shops.where((s) => !s.isSuspended && !s.hasProAccess).length;
+    final freeCount = _shops
+        .where((s) => !s.isSuspended && s.isApproved && !s.hasProAccess)
+        .length;
     final suspendedCount = _shops.where((s) => s.isSuspended).length;
 
     return Scaffold(
@@ -365,6 +432,12 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                   bgColor: colors.primaryContainer,
                                 ),
                                 _SummaryMetricCard(
+                                  label: 'Pending',
+                                  value: '$pendingCount',
+                                  color: posColors.warning,
+                                  bgColor: posColors.warningContainer,
+                                ),
+                                _SummaryMetricCard(
                                   label: 'Pro / Waived',
                                   value: '$proOrWaivedCount',
                                   color: posColors.success,
@@ -392,7 +465,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                               decoration: InputDecoration(
                                 prefixIcon: const Icon(Icons.search_rounded),
                                 hintText:
-                                    'Search shop name, shop ID, owner ID, or waiver reason...',
+                                    'Search shop, owner name, phone, email, or notes...',
                                 suffixIcon: _searchQuery.isEmpty
                                     ? null
                                     : IconButton(
@@ -410,9 +483,15 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                               child: Row(
                                 children: [
                                   _buildFilterChip('All', _ShopFilter.all),
+                                  _buildFilterChip(
+                                    'Pending ($pendingCount)',
+                                    _ShopFilter.pending,
+                                  ),
                                   _buildFilterChip('Pro', _ShopFilter.pro),
                                   _buildFilterChip('Waived', _ShopFilter.waived),
                                   _buildFilterChip('Free', _ShopFilter.free),
+                                  _buildFilterChip(
+                                      'Rejected', _ShopFilter.rejected),
                                   _buildFilterChip(
                                       'Suspended', _ShopFilter.suspended),
                                 ],
@@ -442,6 +521,10 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                   child: _ShopAdminCard(
                                     shop: shop,
                                     busy: _busyAction,
+                                    onApproveFree: () => _approveShop(shop),
+                                    onApprovePro: () =>
+                                        _approveShop(shop, withPro: true),
+                                    onReject: () => _rejectShop(shop),
                                     onActivatePro: () =>
                                         _activateOrExtendPro(shop),
                                     onWaive: () => _waiveFee(shop),
@@ -571,6 +654,9 @@ class _ShopAdminCard extends StatelessWidget {
   const _ShopAdminCard({
     required this.shop,
     required this.busy,
+    required this.onApproveFree,
+    required this.onApprovePro,
+    required this.onReject,
     required this.onActivatePro,
     required this.onWaive,
     required this.onSetFree,
@@ -579,6 +665,9 @@ class _ShopAdminCard extends StatelessWidget {
 
   final CloudShopRecord shop;
   final bool busy;
+  final VoidCallback onApproveFree;
+  final VoidCallback onApprovePro;
+  final VoidCallback onReject;
   final VoidCallback onActivatePro;
   final VoidCallback onWaive;
   final VoidCallback onSetFree;
@@ -592,9 +681,12 @@ class _ShopAdminCard extends StatelessWidget {
 
     final Color badgeColor;
     final Color badgeBg;
-    if (shop.isSuspended) {
+    if (shop.isSuspended || shop.isRejected) {
       badgeColor = posColors.danger;
       badgeBg = posColors.dangerContainer;
+    } else if (shop.isPendingApproval) {
+      badgeColor = posColors.warning;
+      badgeBg = posColors.warningContainer;
     } else if (shop.hasProAccess) {
       badgeColor = posColors.success;
       badgeBg = posColors.successContainer;
@@ -641,14 +733,32 @@ class _ShopAdminCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.xs),
+            if (shop.ownerName != null && shop.ownerName!.isNotEmpty)
+              Text(
+                'Owner: ${shop.ownerName}'
+                '${shop.ownerPhone != null && shop.ownerPhone!.isNotEmpty ? ' • ${shop.ownerPhone}' : ''}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            if (shop.ownerEmail != null && shop.ownerEmail!.isNotEmpty)
+              Text(
+                'Email: ${shop.ownerEmail}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            if (shop.registrationNotes != null &&
+                shop.registrationNotes!.isNotEmpty)
+              Text(
+                'Notes: ${shop.registrationNotes}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
             Text(
               'Shop ID: ${shop.id}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-            Text(
-              'Owner ID: ${shop.ownerUserId}',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
@@ -678,11 +788,40 @@ class _ShopAdminCard extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: AppSpacing.sm),
+            if (shop.isPendingApproval || shop.isRejected) ...[
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  FilledButton.icon(
+                    onPressed: busy ? null : onApprovePro,
+                    icon: const Icon(Icons.verified_rounded, size: 18),
+                    label: const Text('Approve + Pro (+30d)'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : onApproveFree,
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: const Text('Approve (Free)'),
+                  ),
+                  if (shop.isPendingApproval)
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: posColors.danger,
+                        side: BorderSide(color: posColors.danger),
+                      ),
+                      onPressed: busy ? null : onReject,
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: const Text('Reject'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+            ],
             Wrap(
               spacing: AppSpacing.xs,
               runSpacing: AppSpacing.xs,
               children: [
-                FilledButton.icon(
+                FilledButton.tonalIcon(
                   onPressed: busy ? null : onActivatePro,
                   icon: const Icon(Icons.workspace_premium_rounded, size: 18),
                   label: const Text('Pro (+30d)'),

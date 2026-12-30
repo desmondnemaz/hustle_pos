@@ -18,6 +18,12 @@ class CloudShopRecord extends Equatable {
     required this.ownerUserId,
     required this.businessName,
     required this.plan,
+    this.ownerName,
+    this.ownerPhone,
+    this.ownerEmail,
+    this.approvalStatus = 'approved',
+    this.registrationNotes,
+    this.approvedAt,
     this.subscriptionExpiresAt,
     this.isWaived = false,
     this.waiverReason,
@@ -29,15 +35,25 @@ class CloudShopRecord extends Equatable {
   final String ownerUserId;
   final String businessName;
   final String plan;
+  final String? ownerName;
+  final String? ownerPhone;
+  final String? ownerEmail;
+  final String approvalStatus;
+  final String? registrationNotes;
+  final DateTime? approvedAt;
   final DateTime? subscriptionExpiresAt;
   final bool isWaived;
   final String? waiverReason;
   final bool isSuspended;
   final DateTime? lastSyncedAt;
 
-  /// True when the shop is allowed to use Pro Cloud Sync & Cloud Backups.
+  bool get isPendingApproval => approvalStatus == 'pending';
+  bool get isApproved => approvalStatus == 'approved';
+  bool get isRejected => approvalStatus == 'rejected';
+
+  /// True when the shop is approved and allowed to use Pro Cloud Sync & Backups.
   bool get hasProAccess {
-    if (isSuspended) return false;
+    if (isSuspended || isRejected || !isApproved) return false;
     if (isWaived) return true;
     if (plan != 'pro') return false;
     final expires = subscriptionExpiresAt;
@@ -46,6 +62,8 @@ class CloudShopRecord extends Equatable {
 
   String get entitlementLabel {
     if (isSuspended) return 'SUSPENDED';
+    if (isRejected) return 'REJECTED';
+    if (isPendingApproval) return 'PENDING APPROVAL';
     if (isWaived) return 'WAIVED (PRO)';
     if (hasProAccess) return 'PRO';
     return 'FREE';
@@ -54,11 +72,18 @@ class CloudShopRecord extends Equatable {
   factory CloudShopRecord.fromMap(Map<String, dynamic> map) {
     final expStr = map['subscription_expires_at'] as String?;
     final syncStr = map['last_synced_at'] as String?;
+    final approvedStr = map['approved_at'] as String?;
     return CloudShopRecord(
       id: map['id'] as String,
       ownerUserId: map['owner_user_id'] as String,
       businessName: map['business_name'] as String? ?? 'Unnamed Shop',
       plan: map['plan'] as String? ?? 'free',
+      ownerName: map['owner_name'] as String?,
+      ownerPhone: map['owner_phone'] as String?,
+      ownerEmail: map['owner_email'] as String?,
+      approvalStatus: map['approval_status'] as String? ?? 'pending',
+      registrationNotes: map['registration_notes'] as String?,
+      approvedAt: approvedStr != null ? DateTime.tryParse(approvedStr) : null,
       subscriptionExpiresAt:
           expStr != null ? DateTime.tryParse(expStr) : null,
       isWaived: map['is_waived'] as bool? ?? false,
@@ -74,6 +99,12 @@ class CloudShopRecord extends Equatable {
         ownerUserId,
         businessName,
         plan,
+        ownerName,
+        ownerPhone,
+        ownerEmail,
+        approvalStatus,
+        registrationNotes,
+        approvedAt,
         subscriptionExpiresAt,
         isWaived,
         waiverReason,
@@ -114,10 +145,63 @@ class CloudSyncService {
           'business_name': profile.businessName.isEmpty
               ? 'My Shop'
               : profile.businessName,
+          'owner_email': user.email,
           'shop_type': profile.shopType,
           'enabled_modules': profile.enabledModules.map((m) => m.id).toList(),
           'primary_currency': profile.primaryCurrency.code,
           'zig_rate_per_usd': profile.zigRatePerUsd,
+        })
+        .select()
+        .single();
+
+    return CloudShopRecord.fromMap(inserted);
+  }
+
+  /// Creates or updates the signed-in owner's shop registration for admin approval.
+  Future<CloudShopRecord?> registerShop({
+    required BusinessProfile profile,
+    required String shopName,
+    required String ownerName,
+    required String ownerPhone,
+    String? notes,
+  }) async {
+    final user = SupabaseService.instance.currentUser;
+    if (!SupabaseService.instance.isReady || user == null) return null;
+
+    final existing = await _client
+        .from('shops')
+        .select()
+        .eq('owner_user_id', user.id)
+        .limit(1);
+
+    final payload = {
+      'business_name': shopName.trim(),
+      'owner_name': ownerName.trim(),
+      'owner_phone': ownerPhone.trim(),
+      'owner_email': user.email,
+      'registration_notes':
+          (notes == null || notes.trim().isEmpty) ? null : notes.trim(),
+      'shop_type': profile.shopType,
+      'enabled_modules': profile.enabledModules.map((m) => m.id).toList(),
+      'primary_currency': profile.primaryCurrency.code,
+      'zig_rate_per_usd': profile.zigRatePerUsd,
+    };
+
+    if (existing.isNotEmpty) {
+      final updated = await _client
+          .from('shops')
+          .update(payload)
+          .eq('id', existing.first['id'] as String)
+          .select()
+          .single();
+      return CloudShopRecord.fromMap(updated);
+    }
+
+    final inserted = await _client
+        .from('shops')
+        .insert({
+          'owner_user_id': user.id,
+          ...payload,
         })
         .select()
         .single();

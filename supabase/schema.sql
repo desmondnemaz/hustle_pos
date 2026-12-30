@@ -33,6 +33,13 @@ CREATE TABLE IF NOT EXISTS public.shops (
   enabled_modules JSONB NOT NULL DEFAULT '["groceries"]'::jsonb,
   primary_currency TEXT NOT NULL DEFAULT 'USD',
   zig_rate_per_usd DOUBLE PRECISION NOT NULL DEFAULT 27.0,
+  -- Registration & Approval fields
+  owner_name TEXT,
+  owner_phone TEXT,
+  owner_email TEXT,
+  approval_status TEXT NOT NULL DEFAULT 'pending' CHECK (approval_status IN ('pending', 'approved', 'rejected')),
+  registration_notes TEXT,
+  approved_at TIMESTAMPTZ,
   -- Monetization fields
   plan TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'pro')),
   subscription_expires_at TIMESTAMPTZ,
@@ -43,6 +50,14 @@ CREATE TABLE IF NOT EXISTS public.shops (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Safe migrations when re-running schema.sql on an existing project
+ALTER TABLE public.shops ADD COLUMN IF NOT EXISTS owner_name TEXT;
+ALTER TABLE public.shops ADD COLUMN IF NOT EXISTS owner_phone TEXT;
+ALTER TABLE public.shops ADD COLUMN IF NOT EXISTS owner_email TEXT;
+ALTER TABLE public.shops ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE public.shops ADD COLUMN IF NOT EXISTS registration_notes TEXT;
+ALTER TABLE public.shops ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
 
 -- 3. Branches (Multi-branch ready; defaults to 'main')
 CREATE TABLE IF NOT EXISTS public.branches (
@@ -211,6 +226,8 @@ AS $$
 BEGIN
   IF NOT public.is_platform_admin() THEN
     IF TG_OP = 'INSERT' THEN
+      NEW.approval_status := 'pending';
+      NEW.approved_at := NULL;
       NEW.plan := 'free';
       NEW.subscription_expires_at := NULL;
       NEW.is_waived := FALSE;
@@ -218,6 +235,8 @@ BEGIN
       NEW.is_suspended := FALSE;
     ELSIF TG_OP = 'UPDATE' THEN
       NEW.owner_user_id := OLD.owner_user_id;
+      NEW.approval_status := OLD.approval_status;
+      NEW.approved_at := OLD.approved_at;
       NEW.plan := OLD.plan;
       NEW.subscription_expires_at := OLD.subscription_expires_at;
       NEW.is_waived := OLD.is_waived;

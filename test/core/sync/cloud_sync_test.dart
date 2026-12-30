@@ -77,5 +77,40 @@ void main() {
       expect(shop.hasProAccess, isFalse);
       expect(shop.entitlementLabel, 'SUSPENDED');
     });
+
+    test('pending approval shop has no Pro access even if plan is pro', () {
+      final shop = CloudShopRecord.fromMap({
+        'id': 's5',
+        'owner_user_id': 'u5',
+        'business_name': 'New Tuckshop',
+        'owner_name': 'Tatenda Moyo',
+        'owner_phone': '+263771234567',
+        'owner_email': 'tatenda@example.com',
+        'approval_status': 'pending',
+        'registration_notes': 'Main branch',
+        'plan': 'pro',
+      });
+
+      expect(shop.isPendingApproval, isTrue);
+      expect(shop.hasProAccess, isFalse);
+      expect(shop.entitlementLabel, 'PENDING APPROVAL');
+      expect(shop.ownerName, 'Tatenda Moyo');
+      expect(shop.ownerPhone, '+263771234567');
+    });
+
+    test('rejected shop has no Pro access even if waived', () {
+      const shop = CloudShopRecord(
+        id: 's6',
+        ownerUserId: 'u6',
+        businessName: 'Rejected Shop',
+        plan: 'pro',
+        approvalStatus: 'rejected',
+        isWaived: true,
+      );
+
+      expect(shop.isRejected, isTrue);
+      expect(shop.hasProAccess, isFalse);
+      expect(shop.entitlementLabel, 'REJECTED');
+    });
   });
 }

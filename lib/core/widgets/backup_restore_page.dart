@@ -58,12 +58,23 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   List<FileObject> _cloudBackups = const [];
   bool _isPlatformAdmin = false;
   bool _obscurePassword = true;
+  bool _isRegisterMode = false;
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _confirmPasswordCtrl = TextEditingController();
+  final _shopNameCtrl = TextEditingController();
+  final _ownerNameCtrl = TextEditingController();
+  final _ownerPhoneCtrl = TextEditingController();
+  final _notesCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    final existingName =
+        context.read<BusinessSetupCubit>().state.profile.businessName.trim();
+    if (existingName.isNotEmpty) {
+      _shopNameCtrl.text = existingName;
+    }
     _refreshCloudState();
   }
 
@@ -71,6 +82,11 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   void dispose() {
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    _confirmPasswordCtrl.dispose();
+    _shopNameCtrl.dispose();
+    _ownerNameCtrl.dispose();
+    _ownerPhoneCtrl.dispose();
+    _notesCtrl.dispose();
     super.dispose();
   }
 
@@ -127,7 +143,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
     }
   }
 
-  Future<void> _signIn({required bool isSignUp}) async {
+  Future<void> _signIn() async {
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
     if (email.isEmpty || password.length < 6) {
@@ -142,22 +158,79 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       _error = null;
     });
     try {
-      if (isSignUp) {
-        await SupabaseService.instance.signUp(email: email, password: password);
+      await SupabaseService.instance.signIn(email: email, password: password);
+      if (!mounted) return;
+      PosFeedback.showSuccess(context, 'Signed in to HustlePOS Cloud.');
+      await _refreshCloudState();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Sign in failed: $e');
+    } finally {
+      if (mounted) setState(() => _cloudBusy = false);
+    }
+  }
+
+  Future<void> _registerShop() async {
+    final shopName = _shopNameCtrl.text.trim();
+    final ownerName = _ownerNameCtrl.text.trim();
+    final ownerPhone = _ownerPhoneCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    final password = _passwordCtrl.text;
+    final confirm = _confirmPasswordCtrl.text;
+
+    if (shopName.isEmpty || ownerName.isEmpty || ownerPhone.isEmpty) {
+      setState(() {
+        _error = 'Enter your Shop Name, Owner Full Name, and Phone Number.';
+      });
+      return;
+    }
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _error = 'Enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setState(() {
+        _error = 'Password must be at least 6 characters.';
+      });
+      return;
+    }
+    if (password != confirm) {
+      setState(() => _error = 'Passwords do not match.');
+      return;
+    }
+
+    setState(() {
+      _cloudBusy = true;
+      _error = null;
+    });
+    try {
+      await SupabaseService.instance.signUp(email: email, password: password);
+      if (!mounted) return;
+
+      final profile = context.read<BusinessSetupCubit>().state.profile;
+      if (SupabaseService.instance.currentUser != null) {
+        await CloudSyncService.instance.registerShop(
+          profile: profile,
+          shopName: shopName,
+          ownerName: ownerName,
+          ownerPhone: ownerPhone,
+          notes: _notesCtrl.text,
+        );
         if (!mounted) return;
         PosFeedback.showSuccess(
           context,
-          'Account created. If email confirmation is enabled, verify your email then sign in.',
+          'Registration submitted! Waiting for admin approval.',
         );
       } else {
-        await SupabaseService.instance.signIn(email: email, password: password);
-        if (!mounted) return;
-        PosFeedback.showSuccess(context, 'Signed in to HustlePOS Cloud.');
+        PosFeedback.showSuccess(
+          context,
+          'Account created! Verify your email, then sign in to complete registration.',
+        );
       }
       await _refreshCloudState();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Authentication failed: $e');
+      setState(() => _error = 'Registration failed: $e');
     } finally {
       if (mounted) setState(() => _cloudBusy = false);
     }
@@ -571,12 +644,63 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
               )
             else if (user == null) ...[
               Text(
-                'Sign in only when you want to back up your shop to the cloud or sync across devices. Your offline POS continues working without an account.',
+                'Register your shop or sign in to back up online and sync across devices. Your offline POS continues working without an account.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment<bool>(
+                    value: false,
+                    icon: Icon(Icons.login_rounded),
+                    label: Text('Sign In'),
+                  ),
+                  ButtonSegment<bool>(
+                    value: true,
+                    icon: Icon(Icons.storefront_rounded),
+                    label: Text('Register Shop'),
+                  ),
+                ],
+                selected: {_isRegisterMode},
+                onSelectionChanged: _cloudBusy
+                    ? null
+                    : (selection) => setState(() {
+                          _isRegisterMode = selection.first;
+                          _error = null;
+                        }),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              if (_isRegisterMode) ...[
+                TextField(
+                  controller: _shopNameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Shop / Business Name',
+                    prefixIcon: Icon(Icons.store_outlined),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: _ownerNameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Owner Full Name',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: _ownerPhoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Phone / WhatsApp Number',
+                    prefixIcon: Icon(Icons.phone_outlined),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               TextField(
                 controller: _emailCtrl,
                 keyboardType: TextInputType.emailAddress,
@@ -603,24 +727,42 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                   ),
                 ),
               ),
+              if (_isRegisterMode) ...[
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: _confirmPasswordCtrl,
+                  obscureText: _obscurePassword,
+                  decoration: const InputDecoration(
+                    labelText: 'Confirm Password',
+                    prefixIcon: Icon(Icons.lock_reset_outlined),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: _notesCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes (Optional)',
+                    hintText: 'e.g. Main branch, requesting Pro',
+                    prefixIcon: Icon(Icons.notes_outlined),
+                  ),
+                  maxLength: 120,
+                ),
+              ],
               const SizedBox(height: AppSpacing.md),
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.sm,
-                children: [
-                  FilledButton.icon(
-                    onPressed:
-                        _cloudBusy ? null : () => _signIn(isSignUp: false),
-                    icon: const Icon(Icons.login_rounded),
-                    label: Text(_cloudBusy ? 'Signing in...' : 'Sign In'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed:
-                        _cloudBusy ? null : () => _signIn(isSignUp: true),
-                    icon: const Icon(Icons.person_add_alt_1_rounded),
-                    label: const Text('Create Account'),
-                  ),
-                ],
+              FilledButton.icon(
+                onPressed: _cloudBusy
+                    ? null
+                    : (_isRegisterMode ? _registerShop : _signIn),
+                icon: Icon(
+                  _isRegisterMode
+                      ? Icons.how_to_reg_rounded
+                      : Icons.login_rounded,
+                ),
+                label: Text(
+                  _cloudBusy
+                      ? 'Please wait...'
+                      : (_isRegisterMode ? 'Submit Registration' : 'Sign In'),
+                ),
               ),
             ] else if (_cloudLoading)
               const Padding(
@@ -634,6 +776,16 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              if (_shopRecord != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Shop: ${_shopRecord!.businessName}'
+                  '${_shopRecord!.ownerName != null ? ' • ${_shopRecord!.ownerName}' : ''}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
               const SizedBox(height: AppSpacing.xs),
               Text(
                 '$_pendingSyncCount pending change(s) in local sync queue',
@@ -641,7 +793,57 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                   color: colors.onSurfaceVariant,
                 ),
               ),
-              if (_shopRecord != null && !_shopRecord!.hasProAccess) ...[
+              if (_shopRecord != null && _shopRecord!.isPendingApproval) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: posColors.warningContainer,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Waiting for Admin Approval',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: posColors.warning,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Your shop registration has been submitted. Once approved in the Admin Portal, Cloud Backup & Sync will unlock here.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: posColors.warning,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      TextButton.icon(
+                        onPressed: _cloudBusy ? null : _refreshCloudState,
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: const Text('Check Approval Status'),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else if (_shopRecord != null && _shopRecord!.isRejected) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: posColors.dangerContainer,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  ),
+                  child: Text(
+                    'This shop registration was not approved. Please contact Codegraspers Technologies.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: posColors.danger,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ] else if (_shopRecord != null && !_shopRecord!.hasProAccess) ...[
                 const SizedBox(height: AppSpacing.sm),
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.sm),
