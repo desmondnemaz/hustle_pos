@@ -54,6 +54,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   bool _cloudLoading = false;
   bool _cloudBusy = false;
   CloudShopRecord? _shopRecord;
+  List<CloudShopRecord> _ownedShops = const [];
   int _pendingSyncCount = 0;
   List<FileObject> _cloudBackups = const [];
   bool _isPlatformAdmin = false;
@@ -107,6 +108,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       setState(() {
         _cloudLoading = false;
         _shopRecord = null;
+        _ownedShops = const [];
         _cloudBackups = const [];
         _isPlatformAdmin = false;
       });
@@ -120,6 +122,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
           ? rawProfile.copyWith(businessName: 'HustlePOS Shop')
           : rawProfile;
       final shop = await CloudSyncService.instance.ensureShopLinked(profile);
+      final ownedShops = await CloudSyncService.instance.listOwnedShops();
       final pending = await CloudSyncService.instance.pendingSyncCount();
       final backups = shop == null
           ? const <FileObject>[]
@@ -129,6 +132,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       if (!mounted) return;
       setState(() {
         _shopRecord = shop;
+        _ownedShops = ownedShops;
         _pendingSyncCount = pending;
         _cloudBackups = backups;
         _isPlatformAdmin = isAdmin;
@@ -239,11 +243,139 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   Future<void> _signOut() async {
     setState(() => _cloudBusy = true);
     try {
+      await CloudSyncService.instance.setSelectedShopId(null);
       await SupabaseService.instance.signOut();
       await _refreshCloudState();
     } finally {
       if (mounted) setState(() => _cloudBusy = false);
     }
+  }
+
+  Future<void> _switchCloudShop(String shopId) async {
+    await CloudSyncService.instance.setSelectedShopId(shopId);
+    await _refreshCloudState();
+  }
+
+  Future<void> _showRegisterAnotherShopDialog() async {
+    final nameCtrl = TextEditingController();
+    final ownerCtrl = TextEditingController(
+      text: _shopRecord?.ownerName ?? '',
+    );
+    final phoneCtrl = TextEditingController(
+      text: _shopRecord?.ownerPhone ?? '',
+    );
+    final notesCtrl = TextEditingController();
+    String? dialogError;
+
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: Text(
+            'Register Another Shop',
+            style: Theme.of(dialogCtx).textTheme.titleLarge,
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (dialogError != null) ...[
+                  PosErrorBanner(message: dialogError!),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+                TextField(
+                  controller: nameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Shop / Business Name *',
+                    hintText: 'e.g. Second Branch / Hardware Shop',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: ownerCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Owner / Manager Name *',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Phone / WhatsApp Number *',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes (Optional)',
+                  ),
+                  maxLength: 120,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              style: AppTheme.cancelButtonStyle(dialogCtx),
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (nameCtrl.text.trim().isEmpty ||
+                    ownerCtrl.text.trim().isEmpty ||
+                    phoneCtrl.text.trim().isEmpty) {
+                  setDialogState(
+                    () => dialogError =
+                        'Shop name, owner name, and phone are required.',
+                  );
+                  return;
+                }
+                Navigator.of(dialogCtx).pop(true);
+              },
+              child: const Text('Submit'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (submitted == true && mounted) {
+      setState(() {
+        _cloudBusy = true;
+        _error = null;
+      });
+      try {
+        final profile = context.read<BusinessSetupCubit>().state.profile;
+        await CloudSyncService.instance.createAdditionalShop(
+          profile: profile,
+          shopName: nameCtrl.text,
+          ownerName: ownerCtrl.text,
+          ownerPhone: phoneCtrl.text,
+          notes: notesCtrl.text,
+        );
+        if (!mounted) return;
+        PosFeedback.showSuccess(
+          context,
+          'New shop registered! Waiting for admin approval.',
+        );
+        await _refreshCloudState();
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _error = 'Failed to register shop: $e');
+      } finally {
+        if (mounted) setState(() => _cloudBusy = false);
+      }
+    }
+
+    nameCtrl.dispose();
+    ownerCtrl.dispose();
+    phoneCtrl.dispose();
+    notesCtrl.dispose();
   }
 
   Future<void> _syncNow() async {
@@ -799,7 +931,36 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (_shopRecord != null) ...[
+              if (_ownedShops.length > 1 && _shopRecord != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                DropdownButtonFormField<String>(
+                  initialValue: _ownedShops.any((s) => s.id == _shopRecord!.id)
+                      ? _shopRecord!.id
+                      : _ownedShops.first.id,
+                  decoration: const InputDecoration(
+                    labelText: 'Active Cloud Shop',
+                    prefixIcon: Icon(Icons.storefront_outlined),
+                  ),
+                  items: _ownedShops
+                      .map(
+                        (s) => DropdownMenuItem(
+                          value: s.id,
+                          child: Text(
+                            '${s.businessName} (${s.entitlementLabel})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _cloudBusy
+                      ? null
+                      : (id) {
+                          if (id != null && id != _shopRecord!.id) {
+                            _switchCloudShop(id);
+                          }
+                        },
+                ),
+              ] else if (_shopRecord != null) ...[
                 const SizedBox(height: 2),
                 Text(
                   'Shop: ${_shopRecord!.businessName}'
@@ -809,6 +970,16 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                   ),
                 ),
               ],
+              const SizedBox(height: AppSpacing.xs),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed:
+                      _cloudBusy ? null : _showRegisterAnotherShopDialog,
+                  icon: const Icon(Icons.add_business_outlined, size: 18),
+                  label: const Text('Register Another Shop'),
+                ),
+              ),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 '$_pendingSyncCount pending change(s) in local sync queue',

@@ -11,6 +11,7 @@ import 'package:hustle_pos/core/database/database_schema.dart';
 import 'package:hustle_pos/core/network/supabase_service.dart';
 import 'package:hustle_pos/features/business_setup/domain/business_profile.dart';
 import 'package:intl/intl.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -127,8 +128,64 @@ class CloudSyncService {
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   bool _syncInProgress = false;
+  String? _selectedShopId;
 
   SupabaseClient get _client => SupabaseService.instance.client;
+
+  Future<File?> _selectedShopFile() async {
+    if (kIsWeb) return null;
+    final dbPath = await AppDatabase.instance.getDatabasePath();
+    return File(p.join(p.dirname(dbPath), 'cloud_shop_id.txt'));
+  }
+
+  Future<String?> getSelectedShopId() async {
+    if (_selectedShopId != null && _selectedShopId!.isNotEmpty) {
+      return _selectedShopId;
+    }
+    try {
+      final file = await _selectedShopFile();
+      if (file != null && await file.exists()) {
+        final content = (await file.readAsString()).trim();
+        if (content.isNotEmpty) {
+          _selectedShopId = content;
+          return content;
+        }
+      }
+    } catch (_) {
+      // Non-fatal fallback to first owned shop.
+    }
+    return null;
+  }
+
+  Future<void> setSelectedShopId(String? shopId) async {
+    _selectedShopId = shopId;
+    try {
+      final file = await _selectedShopFile();
+      if (file == null) return;
+      if (shopId == null || shopId.isEmpty) {
+        if (await file.exists()) await file.delete();
+      } else {
+        await file.parent.create(recursive: true);
+        await file.writeAsString(shopId, flush: true);
+      }
+    } catch (_) {
+      // Non-fatal.
+    }
+  }
+
+  /// Returns all shops owned by the currently signed-in Supabase user.
+  Future<List<CloudShopRecord>> listOwnedShops() async {
+    final user = SupabaseService.instance.currentUser;
+    if (!SupabaseService.instance.isReady || user == null) {
+      return const [];
+    }
+    final rows = await _client
+        .from('shops')
+        .select()
+        .eq('owner_user_id', user.id)
+        .order('created_at', ascending: true);
+    return rows.map(CloudShopRecord.fromMap).toList();
+  }
 
   /// Starts listening for network connectivity to auto-sync pending items
   /// in the background for approved Pro/Waived shops.
@@ -158,14 +215,14 @@ class CloudSyncService {
       final pending = await pendingSyncCount();
       if (pending == 0) return 0;
 
-      final rows = await _client
-          .from('shops')
-          .select()
-          .eq('owner_user_id', user.id)
-          .limit(1);
-      if (rows.isEmpty) return 0;
+      final shops = await listOwnedShops();
+      if (shops.isEmpty) return 0;
 
-      final shop = CloudShopRecord.fromMap(rows.first);
+      final selectedId = await getSelectedShopId();
+      final shop = shops.firstWhere(
+        (s) => s.id == selectedId,
+        orElse: () => shops.first,
+      );
       if (!shop.hasProAccess) return 0;
       return await syncPendingQueue(shop);
     } catch (_) {
@@ -177,14 +234,15 @@ class CloudSyncService {
     final user = SupabaseService.instance.currentUser;
     if (!SupabaseService.instance.isReady || user == null) return null;
 
-    final existing = await _client
-        .from('shops')
-        .select()
-        .eq('owner_user_id', user.id)
-        .limit(1);
-
-    if (existing.isNotEmpty) {
-      return CloudShopRecord.fromMap(existing.first);
+    final shops = await listOwnedShops();
+    if (shops.isNotEmpty) {
+      final selectedId = await getSelectedShopId();
+      final matched = shops.where((s) => s.id == selectedId).firstOrNull;
+      final active = matched ?? shops.first;
+      if (matched == null) {
+        await setSelectedShopId(active.id);
+      }
+      return active;
     }
 
     final inserted = await _client
@@ -203,7 +261,9 @@ class CloudSyncService {
         .select()
         .single();
 
-    return CloudShopRecord.fromMap(inserted);
+    final created = CloudShopRecord.fromMap(inserted);
+    await setSelectedShopId(created.id);
+    return created;
   }
 
   /// Creates or updates the signed-in owner's shop registration for admin approval.
@@ -243,7 +303,9 @@ class CloudSyncService {
           .eq('id', existing.first['id'] as String)
           .select()
           .single();
-      return CloudShopRecord.fromMap(updated);
+      final shop = CloudShopRecord.fromMap(updated);
+      await setSelectedShopId(shop.id);
+      return shop;
     }
 
     final inserted = await _client
@@ -255,7 +317,43 @@ class CloudSyncService {
         .select()
         .single();
 
-    return CloudShopRecord.fromMap(inserted);
+    final created = CloudShopRecord.fromMap(inserted);
+    await setSelectedShopId(created.id);
+    return created;
+  }
+
+  /// Registers an additional separate shop under the same owner email.
+  Future<CloudShopRecord?> createAdditionalShop({
+    required BusinessProfile profile,
+    required String shopName,
+    required String ownerName,
+    required String ownerPhone,
+    String? notes,
+  }) async {
+    final user = SupabaseService.instance.currentUser;
+    if (!SupabaseService.instance.isReady || user == null) return null;
+
+    final inserted = await _client
+        .from('shops')
+        .insert({
+          'owner_user_id': user.id,
+          'business_name': shopName.trim(),
+          'owner_name': ownerName.trim(),
+          'owner_phone': ownerPhone.trim(),
+          'owner_email': user.email,
+          'registration_notes':
+              (notes == null || notes.trim().isEmpty) ? null : notes.trim(),
+          'shop_type': profile.shopType,
+          'enabled_modules': profile.enabledModules.map((m) => m.id).toList(),
+          'primary_currency': profile.primaryCurrency.code,
+          'zig_rate_per_usd': profile.zigRatePerUsd,
+        })
+        .select()
+        .single();
+
+    final created = CloudShopRecord.fromMap(inserted);
+    await setSelectedShopId(created.id);
+    return created;
   }
 
   Future<int> pendingSyncCount() async {
