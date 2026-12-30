@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hustle_pos/core/database/app_database.dart';
@@ -9,6 +11,7 @@ import 'package:hustle_pos/core/database/database_schema.dart';
 import 'package:hustle_pos/core/network/supabase_service.dart';
 import 'package:hustle_pos/features/business_setup/domain/business_profile.dart';
 import 'package:intl/intl.dart';
+import 'package:sqflite/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Represents a shop tenant row in Supabase `public.shops`.
@@ -122,7 +125,53 @@ class CloudSyncService {
   static const String backupBucket = 'shop-backups';
   static const int maxRetainedBackups = 3;
 
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+  bool _syncInProgress = false;
+
   SupabaseClient get _client => SupabaseService.instance.client;
+
+  /// Starts listening for network connectivity to auto-sync pending items
+  /// in the background for approved Pro/Waived shops.
+  void startAutoSync() {
+    if (_connectivitySub != null) return;
+    _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
+      final online = results.any((r) => r != ConnectivityResult.none);
+      if (online) {
+        unawaited(tryAutoSync());
+      }
+    });
+    unawaited(tryAutoSync());
+  }
+
+  Future<void> stopAutoSync() async {
+    await _connectivitySub?.cancel();
+    _connectivitySub = null;
+  }
+
+  /// Best-effort background sync; never throws or blocks offline POS usage.
+  Future<int> tryAutoSync() async {
+    if (_syncInProgress) return 0;
+    final user = SupabaseService.instance.currentUser;
+    if (!SupabaseService.instance.isReady || user == null) return 0;
+
+    try {
+      final pending = await pendingSyncCount();
+      if (pending == 0) return 0;
+
+      final rows = await _client
+          .from('shops')
+          .select()
+          .eq('owner_user_id', user.id)
+          .limit(1);
+      if (rows.isEmpty) return 0;
+
+      final shop = CloudShopRecord.fromMap(rows.first);
+      if (!shop.hasProAccess) return 0;
+      return await syncPendingQueue(shop);
+    } catch (_) {
+      return 0;
+    }
+  }
 
   Future<CloudShopRecord?> ensureShopLinked(BusinessProfile profile) async {
     final user = SupabaseService.instance.currentUser;
@@ -314,86 +363,265 @@ class CloudSyncService {
         'Online sync requires an active Pro or Waived plan.',
       );
     }
+    if (_syncInProgress) return 0;
+    _syncInProgress = true;
 
-    final db = await AppDatabase.instance.database;
-    final queueRows = await db.query(
-      DatabaseTables.syncQueue,
-      orderBy: 'created_at ASC',
-      limit: 50,
-    );
+    try {
+      final db = await AppDatabase.instance.database;
+      var syncedCount = 0;
+      final failedQueueIds = <String>{};
 
-    var syncedCount = 0;
-    for (final qRow in queueRows) {
-      final queueId = qRow['id'] as String;
-      final entityType = qRow['entity_type'] as String;
-      final entityId = qRow['entity_id'] as String;
-      final payload =
-          jsonDecode(qRow['payload_json'] as String) as Map<String, dynamic>;
-
-      try {
-        if (entityType == 'sale') {
-          await _client.from('sales').upsert({
-            'id': payload['id'],
-            'shop_id': shop.id,
-            'branch_id': 'main',
-            'receipt_number': payload['receipt_number'],
-            'currency_code': payload['currency_code'],
-            'total_usd': payload['total_usd'],
-            'total_zig': payload['total_zig'],
-            'exchange_rate': payload['exchange_rate'],
-            'payment_method': payload['payment_method'],
-            'amount_tendered': payload['amount_tendered'],
-            'change_given': payload['change_given'] ?? 0,
-            'change_left': payload['change_left'] ?? 0,
-            'customer_contact': payload['customer_contact'],
-            'created_at': payload['created_at'],
-          });
-          await db.update(
-            DatabaseTables.sales,
-            {'sync_status': 'synced'},
-            where: 'id = ?',
-            whereArgs: [entityId],
-          );
-        } else if (entityType == 'expense') {
-          await _client.from('expenses').upsert({
-            'id': payload['id'],
-            'shop_id': shop.id,
-            'branch_id': 'main',
-            'category': payload['category'],
-            'description': payload['description'],
-            'currency_code': payload['currency_code'],
-            'amount_usd': payload['amount_usd'],
-            'amount_zig': payload['amount_zig'],
-            'exchange_rate': payload['exchange_rate'],
-            'payment_method': payload['payment_method'],
-            'created_at': payload['created_at'],
-          });
-          await db.update(
-            DatabaseTables.expenses,
-            {'sync_status': 'synced'},
-            where: 'id = ?',
-            whereArgs: [entityId],
-          );
-        }
-
-        await db.delete(
+      while (true) {
+        final queueRows = await db.query(
           DatabaseTables.syncQueue,
-          where: 'id = ?',
-          whereArgs: [queueId],
+          orderBy: 'created_at ASC',
+          limit: 50,
         );
-        syncedCount += 1;
-      } catch (e) {
-        await db.rawUpdate(
-          'UPDATE ${DatabaseTables.syncQueue} SET attempts = attempts + 1, last_error = ? WHERE id = ?',
-          [e.toString(), queueId],
-        );
+        final batch = queueRows
+            .where((row) => !failedQueueIds.contains(row['id'] as String))
+            .toList();
+        if (batch.isEmpty) break;
+
+        for (final qRow in batch) {
+          final queueId = qRow['id'] as String;
+          final entityType = qRow['entity_type'] as String;
+          final entityId = qRow['entity_id'] as String;
+          final payload =
+              jsonDecode(qRow['payload_json'] as String) as Map<String, dynamic>;
+
+          try {
+            if (entityType == 'sale') {
+              await _upsertSaleWithItems(db, shop, payload);
+            } else if (entityType == 'expense') {
+              await _upsertExpense(db, shop, payload);
+            } else if (entityType == 'product') {
+              await _upsertProduct(shop, payload);
+            } else if (entityType == 'stock_movement') {
+              await _upsertStockMovement(db, shop, payload);
+            }
+
+            await db.delete(
+              DatabaseTables.syncQueue,
+              where: 'id = ?',
+              whereArgs: [queueId],
+            );
+            syncedCount += 1;
+          } catch (e) {
+            failedQueueIds.add(queueId);
+            await db.rawUpdate(
+              'UPDATE ${DatabaseTables.syncQueue} SET attempts = attempts + 1, last_error = ? WHERE id = ?',
+              [e.toString(), queueId],
+            );
+          }
+        }
       }
+
+      if (syncedCount > 0) {
+        await _client.from('shops').update({
+          'last_synced_at': DateTime.now().toUtc().toIso8601String(),
+        }).eq('id', shop.id);
+      }
+
+      return syncedCount;
+    } finally {
+      _syncInProgress = false;
+    }
+  }
+
+  /// Pushes all existing local products, sales, stock movements, and expenses
+  /// to Supabase Postgres (ideal when a live shop first enables Cloud Sync).
+  Future<int> syncAllLocalData(CloudShopRecord shop) async {
+    if (!shop.hasProAccess) {
+      throw StateError(
+        'Online sync requires an active Pro or Waived plan.',
+      );
+    }
+    if (_syncInProgress) return 0;
+    _syncInProgress = true;
+
+    try {
+      final db = await AppDatabase.instance.database;
+      var totalSynced = 0;
+
+      final productRows = await db.query(DatabaseTables.products);
+      for (final row in productRows) {
+        await _upsertProduct(shop, row);
+        totalSynced += 1;
+      }
+
+      final saleRows = await db.query(
+        DatabaseTables.sales,
+        orderBy: 'created_at ASC',
+      );
+      for (final row in saleRows) {
+        await _upsertSaleWithItems(db, shop, row);
+        totalSynced += 1;
+      }
+
+      final movementRows = await db.query(
+        DatabaseTables.stockMovements,
+        orderBy: 'created_at ASC',
+      );
+      for (final row in movementRows) {
+        await _upsertStockMovement(db, shop, row);
+        totalSynced += 1;
+      }
+
+      final expenseRows = await db.query(
+        DatabaseTables.expenses,
+        orderBy: 'created_at ASC',
+      );
+      for (final row in expenseRows) {
+        await _upsertExpense(db, shop, row);
+        totalSynced += 1;
+      }
+
+      await db.delete(DatabaseTables.syncQueue);
+      await _client.from('shops').update({
+        'last_synced_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', shop.id);
+
+      return totalSynced;
+    } finally {
+      _syncInProgress = false;
+    }
+  }
+
+  Future<void> _upsertProduct(
+    CloudShopRecord shop,
+    Map<String, dynamic> payload,
+  ) async {
+    await _client.from('products').upsert({
+      'id': payload['id'],
+      'shop_id': shop.id,
+      'branch_id': 'main',
+      'module_id': payload['module_id'] ?? 'groceries',
+      'name': payload['name'],
+      'sku': payload['sku'],
+      'barcode': payload['barcode'],
+      'category': payload['category'] ?? 'General',
+      'price_usd': payload['price_usd'],
+      'cost_usd': payload['cost_usd'] ?? 0,
+      'unit_type': payload['unit_type'] ?? 'unit',
+      'stock_qty': payload['stock_qty'] ?? 0,
+      'reorder_level': payload['reorder_level'] ?? 5,
+      'is_favorite': _toBool(payload['is_favorite']),
+      'is_alcoholic': _toBool(payload['is_alcoholic']),
+      'expiry_date': payload['expiry_date'],
+      'updated_at': payload['updated_at'],
+      'deleted_at': payload['deleted_at'],
+    });
+  }
+
+  Future<void> _upsertSaleWithItems(
+    Database db,
+    CloudShopRecord shop,
+    Map<String, dynamic> payload,
+  ) async {
+    final saleId = payload['id'] as String;
+    await _client.from('sales').upsert({
+      'id': saleId,
+      'shop_id': shop.id,
+      'branch_id': 'main',
+      'receipt_number': payload['receipt_number'],
+      'currency_code': payload['currency_code'],
+      'total_usd': payload['total_usd'],
+      'total_zig': payload['total_zig'],
+      'exchange_rate': payload['exchange_rate'],
+      'payment_method': payload['payment_method'],
+      'amount_tendered': payload['amount_tendered'],
+      'change_given': payload['change_given'] ?? 0,
+      'change_left': payload['change_left'] ?? 0,
+      'customer_contact': payload['customer_contact'],
+      'created_at': payload['created_at'],
+    });
+
+    final itemRows = await db.query(
+      DatabaseTables.saleItems,
+      where: 'sale_id = ?',
+      whereArgs: [saleId],
+    );
+    if (itemRows.isNotEmpty) {
+      await _client.from('sale_items').upsert(
+            itemRows
+                .map((ir) => {
+                      'id': ir['id'],
+                      'shop_id': shop.id,
+                      'sale_id': saleId,
+                      'product_id': ir['product_id'],
+                      'product_name': ir['product_name'],
+                      'quantity': ir['quantity'],
+                      'unit_price_usd': ir['unit_price_usd'],
+                      'line_total_usd': ir['line_total_usd'],
+                      'is_deposit': _toBool(ir['is_deposit']),
+                    })
+                .toList(),
+          );
     }
 
-    await _client.from('shops').update({
-      'last_synced_at': DateTime.now().toUtc().toIso8601String(),
-    }).eq('id', shop.id);
+    await db.update(
+      DatabaseTables.sales,
+      {'sync_status': 'synced'},
+      where: 'id = ?',
+      whereArgs: [saleId],
+    );
+  }
 
-    return syncedCount;
+  Future<void> _upsertStockMovement(
+    Database db,
+    CloudShopRecord shop,
+    Map<String, dynamic> payload,
+  ) async {
+    final movementId = payload['id'] as String;
+    await _client.from('stock_movements').upsert({
+      'id': movementId,
+      'shop_id': shop.id,
+      'branch_id': 'main',
+      'product_id': payload['product_id'],
+      'movement_type': payload['movement_type'],
+      'quantity_delta': payload['quantity_delta'],
+      'reason': payload['reason'],
+      'reference_id': payload['reference_id'],
+      'created_at': payload['created_at'],
+    });
+    await db.update(
+      DatabaseTables.stockMovements,
+      {'sync_status': 'synced'},
+      where: 'id = ?',
+      whereArgs: [movementId],
+    );
+  }
+
+  Future<void> _upsertExpense(
+    Database db,
+    CloudShopRecord shop,
+    Map<String, dynamic> payload,
+  ) async {
+    final expenseId = payload['id'] as String;
+    await _client.from('expenses').upsert({
+      'id': expenseId,
+      'shop_id': shop.id,
+      'branch_id': 'main',
+      'category': payload['category'],
+      'description': payload['description'],
+      'currency_code': payload['currency_code'],
+      'amount_usd': payload['amount_usd'],
+      'amount_zig': payload['amount_zig'],
+      'exchange_rate': payload['exchange_rate'],
+      'payment_method': payload['payment_method'],
+      'created_at': payload['created_at'],
+    });
+    await db.update(
+      DatabaseTables.expenses,
+      {'sync_status': 'synced'},
+      where: 'id = ?',
+      whereArgs: [expenseId],
+    );
+  }
+
+  static bool _toBool(Object? value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    return false;
   }
 }

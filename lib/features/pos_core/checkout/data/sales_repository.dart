@@ -53,8 +53,9 @@ class SqliteSalesRepository implements SalesRepository {
           [item.quantity, now, item.productId],
         );
 
-        await txn.insert(DatabaseTables.stockMovements, {
-          'id': _uuid.v4(),
+        final movementId = _uuid.v4();
+        final movementRow = {
+          'id': movementId,
           'product_id': item.productId,
           'movement_type': 'sale',
           'quantity_delta': -item.quantity,
@@ -62,7 +63,34 @@ class SqliteSalesRepository implements SalesRepository {
           'reference_id': sale.id,
           'created_at': now,
           'sync_status': 'pending',
+        };
+        await txn.insert(DatabaseTables.stockMovements, movementRow);
+        await txn.insert(DatabaseTables.syncQueue, {
+          'id': _uuid.v4(),
+          'entity_type': 'stock_movement',
+          'entity_id': movementId,
+          'operation': 'upsert',
+          'payload_json': jsonEncode(movementRow),
+          'attempts': 0,
+          'created_at': now,
         });
+        final productRows = await txn.query(
+          DatabaseTables.products,
+          where: 'id = ?',
+          whereArgs: [item.productId],
+          limit: 1,
+        );
+        if (productRows.isNotEmpty) {
+          await txn.insert(DatabaseTables.syncQueue, {
+            'id': _uuid.v4(),
+            'entity_type': 'product',
+            'entity_id': item.productId,
+            'operation': 'upsert',
+            'payload_json': jsonEncode(productRows.first),
+            'attempts': 0,
+            'created_at': now,
+          });
+        }
       }
 
       await txn.insert(DatabaseTables.syncQueue, {

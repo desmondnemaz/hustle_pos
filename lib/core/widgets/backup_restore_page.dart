@@ -271,6 +271,29 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
     }
   }
 
+  Future<void> _syncAllLocalData() async {
+    final shop = _shopRecord;
+    if (shop == null || _cloudBusy) return;
+    setState(() {
+      _cloudBusy = true;
+      _error = null;
+    });
+    try {
+      final total = await CloudSyncService.instance.syncAllLocalData(shop);
+      if (!mounted) return;
+      PosFeedback.showSuccess(
+        context,
+        'Synced $total local record(s) (products, sales, stock, expenses) to cloud.',
+      );
+      await _refreshCloudState();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Full sync failed: $e');
+    } finally {
+      if (mounted) setState(() => _cloudBusy = false);
+    }
+  }
+
   Future<void> _uploadCloudBackup() async {
     final shop = _shopRecord;
     if (shop == null || _cloudBusy) return;
@@ -875,6 +898,15 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                         : _syncNow,
                     icon: const Icon(Icons.sync_rounded),
                     label: Text(_cloudBusy ? 'Working...' : 'Sync Now'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: (_cloudBusy ||
+                            _shopRecord == null ||
+                            !_shopRecord!.hasProAccess)
+                        ? null
+                        : _syncAllLocalData,
+                    icon: const Icon(Icons.cloud_done_outlined),
+                    label: const Text('Sync All Local Data'),
                   ),
                   OutlinedButton.icon(
                     onPressed: (_cloudBusy ||

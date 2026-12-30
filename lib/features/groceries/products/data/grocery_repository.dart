@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:hustle_pos/core/database/app_database.dart';
 import 'package:hustle_pos/core/database/database_schema.dart';
 import 'package:hustle_pos/features/groceries/products/domain/grocery_product.dart';
@@ -70,22 +72,55 @@ class SqliteGroceryRepository implements GroceryRepository {
   @override
   Future<void> saveProduct(GroceryProduct product) async {
     final db = await _database.database;
-    await db.insert(
-      DatabaseTables.products,
-      toRow(product),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    final now = DateTime.now().toUtc().toIso8601String();
+    final row = toRow(product);
+    await db.transaction((txn) async {
+      await txn.insert(
+        DatabaseTables.products,
+        row,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.insert(DatabaseTables.syncQueue, {
+        'id': _uuid.v4(),
+        'entity_type': 'product',
+        'entity_id': product.id,
+        'operation': 'upsert',
+        'payload_json': jsonEncode(row),
+        'attempts': 0,
+        'created_at': now,
+      });
+    });
   }
 
   @override
   Future<void> deleteProduct(String id) async {
     final db = await _database.database;
-    await db.update(
-      DatabaseTables.products,
-      {'deleted_at': DateTime.now().toUtc().toIso8601String()},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.update(
+        DatabaseTables.products,
+        {'deleted_at': now, 'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      final rows = await txn.query(
+        DatabaseTables.products,
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        await txn.insert(DatabaseTables.syncQueue, {
+          'id': _uuid.v4(),
+          'entity_type': 'product',
+          'entity_id': id,
+          'operation': 'upsert',
+          'payload_json': jsonEncode(rows.first),
+          'attempts': 0,
+          'created_at': now,
+        });
+      }
+    });
   }
 
   @override
@@ -98,6 +133,7 @@ class SqliteGroceryRepository implements GroceryRepository {
   }) async {
     final db = await _database.database;
     final now = DateTime.now().toUtc().toIso8601String();
+    final movementId = _uuid.v4();
     await db.transaction((txn) async {
       if (newCostUsd != null && newCostUsd >= 0) {
         await txn.rawUpdate(
@@ -118,15 +154,42 @@ class SqliteGroceryRepository implements GroceryRepository {
           [delta, now, productId],
         );
       }
-      await txn.insert(DatabaseTables.stockMovements, {
-        'id': _uuid.v4(),
+      final movementRow = {
+        'id': movementId,
         'product_id': productId,
         'movement_type': movementType,
         'quantity_delta': delta,
         'reason': reason,
         'created_at': now,
         'sync_status': 'pending',
+      };
+      await txn.insert(DatabaseTables.stockMovements, movementRow);
+      await txn.insert(DatabaseTables.syncQueue, {
+        'id': _uuid.v4(),
+        'entity_type': 'stock_movement',
+        'entity_id': movementId,
+        'operation': 'upsert',
+        'payload_json': jsonEncode(movementRow),
+        'attempts': 0,
+        'created_at': now,
       });
+      final productRows = await txn.query(
+        DatabaseTables.products,
+        where: 'id = ?',
+        whereArgs: [productId],
+        limit: 1,
+      );
+      if (productRows.isNotEmpty) {
+        await txn.insert(DatabaseTables.syncQueue, {
+          'id': _uuid.v4(),
+          'entity_type': 'product',
+          'entity_id': productId,
+          'operation': 'upsert',
+          'payload_json': jsonEncode(productRows.first),
+          'attempts': 0,
+          'created_at': now,
+        });
+      }
     });
   }
 

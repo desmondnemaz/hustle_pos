@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hustle_pos/core/database/app_database.dart';
 import 'package:hustle_pos/core/network/supabase_service.dart';
+import 'package:hustle_pos/core/sync/cloud_sync_service.dart';
 import 'package:hustle_pos/core/theme/app_spacing.dart';
 import 'package:hustle_pos/core/theme/app_theme.dart';
 import 'package:hustle_pos/core/theme/hustle_pos_wordmark.dart';
@@ -96,6 +97,7 @@ class _HustlePosAppState extends State<HustlePosApp> {
 
     if (!hasInjectedRepos) {
       await SupabaseService.instance.initializeIfConfigured();
+      CloudSyncService.instance.startAutoSync();
     }
 
     final useSqlite = hasInjectedRepos ? false : await _isSqliteAvailable();
