@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hustle_pos/core/database/app_database.dart';
@@ -11,6 +13,8 @@ import 'package:hustle_pos/core/utils/responsive.dart';
 import 'package:hustle_pos/core/widgets/backup_restore_page.dart';
 import 'package:hustle_pos/core/widgets/pos_about_dialog.dart';
 import 'package:hustle_pos/core/widgets/pos_splash_screen.dart';
+import 'package:hustle_pos/features/admin/presentation/screens/admin_portal_page.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:hustle_pos/features/business_setup/data/business_setup_repository.dart';
 import 'package:hustle_pos/features/business_setup/data/sqlite_business_setup_repository.dart';
 import 'package:hustle_pos/features/business_setup/domain/business_profile.dart';
@@ -252,6 +256,30 @@ class _PosHomeShell extends StatefulWidget {
 
 class _PosHomeShellState extends State<_PosHomeShell> {
   int _activeTab = 0;
+  bool _isPlatformAdmin = false;
+  StreamSubscription<AuthState>? _authSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshAdminStatus();
+    if (SupabaseService.instance.isReady) {
+      _authSub = SupabaseService.instance.client.auth.onAuthStateChange
+          .listen((_) => _refreshAdminStatus());
+    }
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshAdminStatus() async {
+    final isAdmin = await SupabaseService.instance.isPlatformAdmin();
+    if (!mounted || isAdmin == _isPlatformAdmin) return;
+    setState(() => _isPlatformAdmin = isAdmin);
+  }
 
   List<_NavDestination> _destinations(bool hasGroceries) {
     return [
@@ -337,6 +365,7 @@ class _PosHomeShellState extends State<_PosHomeShell> {
               profile: widget.profile,
               destinations: destinations,
               activeTab: _activeTab,
+              isPlatformAdmin: _isPlatformAdmin,
               onSelect: (index) {
                 Navigator.of(context).pop();
                 _selectTab(index);
@@ -357,6 +386,7 @@ class _PosHomeShellState extends State<_PosHomeShell> {
                 extended: isDesktop,
                 destinations: destinations,
                 activeTab: _activeTab,
+                isPlatformAdmin: _isPlatformAdmin,
                 onSelect: _selectTab,
                 onEditModules: widget.onEditModules,
               ),
@@ -390,6 +420,7 @@ class _PosSidebar extends StatelessWidget {
     required this.extended,
     required this.destinations,
     required this.activeTab,
+    required this.isPlatformAdmin,
     required this.onSelect,
     required this.onEditModules,
   });
@@ -398,6 +429,7 @@ class _PosSidebar extends StatelessWidget {
   final bool extended;
   final List<_NavDestination> destinations;
   final int activeTab;
+  final bool isPlatformAdmin;
   final ValueChanged<int> onSelect;
   final VoidCallback onEditModules;
 
@@ -492,6 +524,13 @@ class _PosSidebar extends StatelessWidget {
                   label: 'Backup',
                   onTap: () => BackupRestorePage.show(context),
                 ),
+                if (isPlatformAdmin)
+                  _SidebarActionTile(
+                    extended: extended,
+                    icon: Icons.admin_panel_settings_outlined,
+                    label: 'Admin',
+                    onTap: () => AdminPortalPage.show(context),
+                  ),
                 _SidebarActionTile(
                   extended: extended,
                   icon: Icons.info_outline,
@@ -685,6 +724,7 @@ class _PosDrawer extends StatelessWidget {
     required this.profile,
     required this.destinations,
     required this.activeTab,
+    required this.isPlatformAdmin,
     required this.onSelect,
     required this.onEditModules,
   });
@@ -692,6 +732,7 @@ class _PosDrawer extends StatelessWidget {
   final BusinessProfile profile;
   final List<_NavDestination> destinations;
   final int activeTab;
+  final bool isPlatformAdmin;
   final ValueChanged<int> onSelect;
   final VoidCallback onEditModules;
 
@@ -825,6 +866,16 @@ class _PosDrawer extends StatelessWidget {
                       BackupRestorePage.show(context);
                     },
                   ),
+                  if (isPlatformAdmin)
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.admin_panel_settings_outlined),
+                      title: const Text('Admin Portal'),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        AdminPortalPage.show(context);
+                      },
+                    ),
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.info_outline),
