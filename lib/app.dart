@@ -29,9 +29,6 @@ import 'package:hustle_pos/features/pos_core/home/presentation/screens/pos_home_
 import 'package:hustle_pos/features/pos_core/sales_history/presentation/cubit/sales_history_cubit.dart';
 import 'package:hustle_pos/features/pos_core/sales_history/presentation/screens/sales_history_screen.dart';
 import 'package:hustle_pos/features/reports/audit_trail/data/audit_trail_repository.dart';
-import 'package:hustle_pos/features/staff_branches/data/staff_branch_repository.dart';
-import 'package:hustle_pos/features/staff_branches/presentation/cubit/staff_branch_cubit.dart';
-import 'package:hustle_pos/features/staff_branches/presentation/screens/staff_branches_screen.dart';
 import 'package:hustle_pos/features/reports/audit_trail/presentation/cubit/audit_trail_cubit.dart';
 import 'package:hustle_pos/features/reports/audit_trail/presentation/screens/audit_trail_screen.dart';
 
@@ -59,7 +56,6 @@ class HustlePosApp extends StatefulWidget {
     this.salesRepository,
     this.expensesRepository,
     this.auditTrailRepository,
-    this.staffBranchRepository,
   });
 
   final ThemeMode initialThemeMode;
@@ -69,7 +65,6 @@ class HustlePosApp extends StatefulWidget {
   final SalesRepository? salesRepository;
   final ExpensesRepository? expensesRepository;
   final AuditTrailRepository? auditTrailRepository;
-  final StaffBranchRepository? staffBranchRepository;
 
   @override
   State<HustlePosApp> createState() => _HustlePosAppState();
@@ -84,7 +79,6 @@ class _HustlePosAppState extends State<HustlePosApp> {
   SalesRepository? _salesRepository;
   ExpensesRepository? _expensesRepository;
   AuditTrailRepository? _auditTrailRepository;
-  StaffBranchRepository? _staffBranchRepository;
 
   @override
   void initState() {
@@ -126,11 +120,6 @@ class _HustlePosAppState extends State<HustlePosApp> {
                 groceryRepository: groceryRepo,
               ));
 
-    final staffBranchRepo = widget.staffBranchRepository ??
-        (useSqlite
-            ? SqliteStaffBranchRepository()
-            : InMemoryStaffBranchRepository());
-
     if (mounted) {
       setState(() {
         _setupRepository = setupRepo;
@@ -138,7 +127,6 @@ class _HustlePosAppState extends State<HustlePosApp> {
         _salesRepository = salesRepo;
         _expensesRepository = expensesRepo;
         _auditTrailRepository = auditRepo;
-        _staffBranchRepository = staffBranchRepo;
         _reposReady = true;
       });
     }
@@ -192,11 +180,6 @@ class _HustlePosAppState extends State<HustlePosApp> {
                 BlocProvider(
                   create: (_) =>
                       AuditTrailCubit(repository: _auditTrailRepository!)
-                        ..load(),
-                ),
-                BlocProvider(
-                  create: (_) =>
-                      StaffBranchCubit(repository: _staffBranchRepository!)
                         ..load(),
                 ),
               ],
@@ -495,12 +478,6 @@ class _PosSidebar extends StatelessWidget {
                       ),
                     ),
                   ),
-                _SidebarActionTile(
-                  extended: extended,
-                  icon: Icons.badge_outlined,
-                  label: 'Staff',
-                  onTap: () => StaffBranchesScreen.show(context),
-                ),
                 _SidebarActionTile(
                   extended: extended,
                   icon: Icons.tune,
@@ -830,15 +807,6 @@ class _PosDrawer extends StatelessWidget {
                             letterSpacing: 0.8,
                           ),
                     ),
-                  ),
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.badge_outlined),
-                    title: const Text('Staff & Branches'),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      StaffBranchesScreen.show(context);
-                    },
                   ),
                   ListTile(
                     dense: true,

@@ -1,8 +1,6 @@
 /// Table names and DDL statements for HustlePOS's offline-first SQLite store.
 abstract final class DatabaseTables {
   static const String businessProfile = 'business_profile';
-  static const String branches = 'branches';
-  static const String staff = 'staff';
   static const String products = 'products';
   static const String sales = 'sales';
   static const String saleItems = 'sale_items';
@@ -12,32 +10,8 @@ abstract final class DatabaseTables {
 }
 
 abstract final class DatabaseSchema {
-  static const int version = 5;
+  static const int version = 4;
   static const String databaseName = 'hustle_pos.db';
-
-  static const String createBranchesTableSql = '''
-    CREATE TABLE IF NOT EXISTS ${DatabaseTables.branches} (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      location TEXT,
-      phone TEXT,
-      is_active INTEGER NOT NULL DEFAULT 1,
-      is_default INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL
-    )
-    ''';
-
-  static const String createStaffTableSql = '''
-    CREATE TABLE IF NOT EXISTS ${DatabaseTables.staff} (
-      id TEXT PRIMARY KEY,
-      branch_id TEXT NOT NULL DEFAULT 'main',
-      full_name TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'cashier',
-      pin TEXT,
-      is_active INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL
-    )
-    ''';
 
   static const String createExpensesTableSql = '''
     CREATE TABLE IF NOT EXISTS ${DatabaseTables.expenses} (
@@ -66,8 +40,6 @@ abstract final class DatabaseSchema {
       zig_rate_per_usd REAL NOT NULL,
       logo_path TEXT,
       is_setup_complete INTEGER NOT NULL DEFAULT 0,
-      active_branch_id TEXT NOT NULL DEFAULT 'main',
-      active_staff_id TEXT,
       updated_at TEXT NOT NULL
     )
     ''',
@@ -137,8 +109,6 @@ abstract final class DatabaseSchema {
     )
     ''',
     createExpensesTableSql,
-    createBranchesTableSql,
-    createStaffTableSql,
     '''
     CREATE TABLE ${DatabaseTables.syncQueue} (
       id TEXT PRIMARY KEY,
@@ -160,7 +130,6 @@ abstract final class DatabaseSchema {
     'CREATE INDEX idx_sale_items_sale ON ${DatabaseTables.saleItems} (sale_id)',
     'CREATE INDEX idx_stock_movements_product ON ${DatabaseTables.stockMovements} (product_id)',
     'CREATE INDEX IF NOT EXISTS idx_expenses_created ON ${DatabaseTables.expenses} (created_at)',
-    'CREATE INDEX IF NOT EXISTS idx_staff_branch ON ${DatabaseTables.staff} (branch_id)',
     'CREATE INDEX idx_sync_queue_created ON ${DatabaseTables.syncQueue} (created_at)',
   ];
 }

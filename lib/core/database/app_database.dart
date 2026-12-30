@@ -107,27 +107,6 @@ class AppDatabase {
         );
       }
     }
-    if (oldVersion < 5) {
-      await db.execute(DatabaseSchema.createBranchesTableSql);
-      await db.execute(DatabaseSchema.createStaffTableSql);
-      await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_staff_branch ON ${DatabaseTables.staff} (branch_id)',
-      );
-      final profileColumns = await db.rawQuery(
-        'PRAGMA table_info(${DatabaseTables.businessProfile})',
-      );
-      if (!profileColumns.any((c) => c['name'] == 'active_branch_id')) {
-        await db.execute(
-          "ALTER TABLE ${DatabaseTables.businessProfile} ADD COLUMN active_branch_id TEXT NOT NULL DEFAULT 'main'",
-        );
-      }
-      if (!profileColumns.any((c) => c['name'] == 'active_staff_id')) {
-        await db.execute(
-          'ALTER TABLE ${DatabaseTables.businessProfile} ADD COLUMN active_staff_id TEXT',
-        );
-      }
-      await _seedDefaultBranchAndStaff(db);
-    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -139,32 +118,6 @@ class AppDatabase {
       batch.execute(sql);
     }
     await batch.commit(noResult: true);
-    await _seedDefaultBranchAndStaff(db);
-  }
-
-  Future<void> _seedDefaultBranchAndStaff(Database db) async {
-    final now = DateTime.now().toIso8601String();
-    final branchRows = await db.query(DatabaseTables.branches, limit: 1);
-    if (branchRows.isEmpty) {
-      await db.insert(DatabaseTables.branches, {
-        'id': 'main',
-        'name': 'Main Branch',
-        'is_active': 1,
-        'is_default': 1,
-        'created_at': now,
-      });
-    }
-    final staffRows = await db.query(DatabaseTables.staff, limit: 1);
-    if (staffRows.isEmpty) {
-      await db.insert(DatabaseTables.staff, {
-        'id': 'owner',
-        'branch_id': 'main',
-        'full_name': 'Owner',
-        'role': 'owner',
-        'is_active': 1,
-        'created_at': now,
-      });
-    }
   }
 
   Future<void> close() async {
