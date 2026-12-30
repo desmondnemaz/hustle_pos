@@ -512,6 +512,40 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                               PosErrorBanner(message: _error!),
                               const SizedBox(height: AppSpacing.md),
                             ],
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Codegraspers Tenant & Billing Console',
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ),
+                                if (pendingCount > 0)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: AppSpacing.sm,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: posColors.warningContainer,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '$pendingCount awaiting approval',
+                                      style:
+                                          theme.textTheme.labelSmall?.copyWith(
+                                        color: posColors.warning,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
                             LayoutBuilder(
                               builder: (context, constraints) {
                                 final columns =
@@ -529,8 +563,9 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                       icon: Icons.storefront_rounded,
                                       label: 'All Shops',
                                       value: '$totalCount',
-                                      color: colors.primary,
-                                      bgColor: colors.primaryContainer,
+                                      color: colors.onSurface,
+                                      bgColor: colors.surface,
+                                      borderColor: colors.outlineVariant,
                                       selected: _filter == _ShopFilter.all,
                                       onTap: () => setState(
                                         () => _filter = _ShopFilter.all,
@@ -584,8 +619,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                   setState(() => _searchQuery = v),
                               decoration: InputDecoration(
                                 prefixIcon: const Icon(Icons.search_rounded),
-                                hintText:
-                                    'Search shop, owner name, phone, email, or notes...',
+                                hintText: 'Search shops, owners, phone...',
                                 suffixIcon: _searchQuery.isEmpty
                                     ? null
                                     : IconButton(
@@ -666,11 +700,28 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   }
 
   Widget _buildFilterChip(String label, _ShopFilter value) {
+    final selected = _filter == value;
+    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(right: AppSpacing.xs),
-      child: FilterChip(
-        label: Text(label),
-        selected: _filter == value,
+      child: ChoiceChip(
+        label: Text(
+          label,
+          style: TextStyle(
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? colors.onPrimary : colors.onSurfaceVariant,
+          ),
+        ),
+        selected: selected,
+        showCheckmark: false,
+        selectedColor: colors.primary,
+        backgroundColor: colors.surface,
+        side: BorderSide(
+          color: selected ? colors.primary : colors.outlineVariant,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+        ),
         onSelected: (_) => setState(() => _filter = value),
       ),
     );
@@ -948,6 +999,7 @@ class _SummaryMetricCard extends StatelessWidget {
     required this.value,
     required this.color,
     required this.bgColor,
+    this.borderColor,
     required this.selected,
     required this.onTap,
   });
@@ -958,6 +1010,7 @@ class _SummaryMetricCard extends StatelessWidget {
   final String value;
   final Color color;
   final Color bgColor;
+  final Color? borderColor;
   final bool selected;
   final VoidCallback onTap;
 
@@ -979,8 +1032,10 @@ class _SummaryMetricCard extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
               border: Border.all(
-                color: selected ? color : Colors.transparent,
-                width: 1.5,
+                color: selected
+                    ? Theme.of(context).colorScheme.primary
+                    : (borderColor ?? Colors.transparent),
+                width: selected ? 1.75 : 1,
               ),
             ),
             child: Row(
@@ -1200,17 +1255,37 @@ class _ShopAdminCard extends StatelessWidget {
                 if (shop.isPendingApproval || shop.isRejected) ...[
                   Expanded(
                     child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                      ),
                       onPressed: busy ? null : onApprovePro,
-                      icon: const Icon(Icons.verified_rounded, size: 18),
-                      label: const Text('Approve + Pro'),
+                      icon: const Icon(Icons.verified_rounded, size: 16),
+                      label: const Text(
+                        'Approve Pro',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                      ),
                       onPressed: busy ? null : onApproveFree,
-                      icon: const Icon(Icons.check_rounded, size: 18),
-                      label: const Text('Approve Free'),
+                      icon: const Icon(Icons.check_rounded, size: 16),
+                      label: const Text(
+                        'Approve Free',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ] else if (shop.isSuspended) ...[
@@ -1219,28 +1294,52 @@ class _ShopAdminCard extends StatelessWidget {
                       onPressed: busy ? null : onToggleSuspend,
                       icon: const Icon(
                         Icons.check_circle_outline_rounded,
-                        size: 18,
+                        size: 16,
                       ),
-                      label: const Text('Unsuspend'),
+                      label: const Text(
+                        'Unsuspend',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ] else ...[
                   Expanded(
                     child: FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                      ),
                       onPressed: busy ? null : onActivatePro,
                       icon: const Icon(
                         Icons.workspace_premium_rounded,
-                        size: 18,
+                        size: 16,
                       ),
-                      label: const Text('Pro (+30d)'),
+                      label: const Text(
+                        'Pro (+30d)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                      ),
                       onPressed: busy ? null : onWaive,
-                      icon: const Icon(Icons.verified_user_outlined, size: 18),
-                      label: const Text('Waive Fee'),
+                      icon: const Icon(Icons.verified_user_outlined, size: 16),
+                      label: const Text(
+                        'Waive Fee',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ],
