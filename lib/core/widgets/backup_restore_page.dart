@@ -53,6 +53,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
 
   bool _cloudLoading = false;
   bool _cloudBusy = false;
+  String? _cloudStatusMessage;
   CloudShopRecord? _shopRecord;
   List<CloudShopRecord> _ownedShops = const [];
   int _pendingSyncCount = 0;
@@ -383,6 +384,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
     if (shop == null || _cloudBusy) return;
     setState(() {
       _cloudBusy = true;
+      _cloudStatusMessage = 'Syncing pending changes to cloud...';
       _error = null;
     });
     try {
@@ -399,7 +401,12 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       if (!mounted) return;
       setState(() => _error = 'Sync failed: $e');
     } finally {
-      if (mounted) setState(() => _cloudBusy = false);
+      if (mounted) {
+        setState(() {
+          _cloudBusy = false;
+          _cloudStatusMessage = null;
+        });
+      }
     }
   }
 
@@ -408,6 +415,8 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
     if (shop == null || _cloudBusy) return;
     setState(() {
       _cloudBusy = true;
+      _cloudStatusMessage =
+          'Uploading all local records (products, sales, stock, expenses)...';
       _error = null;
     });
     try {
@@ -422,7 +431,12 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       if (!mounted) return;
       setState(() => _error = 'Full sync failed: $e');
     } finally {
-      if (mounted) setState(() => _cloudBusy = false);
+      if (mounted) {
+        setState(() {
+          _cloudBusy = false;
+          _cloudStatusMessage = null;
+        });
+      }
     }
   }
 
@@ -431,6 +445,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
     if (shop == null || _cloudBusy) return;
     setState(() {
       _cloudBusy = true;
+      _cloudStatusMessage = 'Uploading database backup (.db) to cloud...';
       _error = null;
     });
     try {
@@ -443,7 +458,12 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       if (!mounted) return;
       setState(() => _error = 'Cloud backup failed: $e');
     } finally {
-      if (mounted) setState(() => _cloudBusy = false);
+      if (mounted) {
+        setState(() {
+          _cloudBusy = false;
+          _cloudStatusMessage = null;
+        });
+      }
     }
   }
 
@@ -463,6 +483,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
 
     setState(() {
       _cloudBusy = true;
+      _cloudStatusMessage = 'Downloading and restoring "$fileName"...';
       _error = null;
     });
     try {
@@ -476,7 +497,12 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       if (!mounted) return;
       setState(() => _error = 'Cloud restore failed: $e');
     } finally {
-      if (mounted) setState(() => _cloudBusy = false);
+      if (mounted) {
+        setState(() {
+          _cloudBusy = false;
+          _cloudStatusMessage = null;
+        });
+      }
     }
   }
 
@@ -1053,6 +1079,48 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                       color: posColors.warning,
                       fontWeight: FontWeight.w600,
                     ),
+                  ),
+                ),
+              ],
+              if (_cloudBusy) ...[
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: posColors.infoContainer,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: posColors.info,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              _cloudStatusMessage ?? 'Syncing with cloud...',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: posColors.info,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      LinearProgressIndicator(
+                        color: posColors.info,
+                        backgroundColor: colors.surface,
+                      ),
+                    ],
                   ),
                 ),
               ],
