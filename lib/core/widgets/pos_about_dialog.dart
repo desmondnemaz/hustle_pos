@@ -3,6 +3,7 @@ import 'package:hustle_pos/core/theme/app_spacing.dart';
 import 'package:hustle_pos/core/theme/app_theme.dart';
 import 'package:hustle_pos/core/theme/hustle_pos_wordmark.dart';
 import 'package:hustle_pos/core/theme/pos_theme_extension.dart';
+import 'package:hustle_pos/features/admin/presentation/screens/admin_portal_page.dart';
 
 /// Displays HustlePOS version and developer credits.
 class PosAboutDialog extends StatelessWidget {
@@ -76,6 +77,14 @@ class PosAboutDialog extends StatelessWidget {
         ),
       ),
       actions: [
+        TextButton.icon(
+          onPressed: () {
+            Navigator.of(context).pop();
+            AdminPortalPage.show(context);
+          },
+          icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
+          label: const Text('Admin Portal'),
+        ),
         OutlinedButton(
           style: AppTheme.cancelButtonStyle(context),
           onPressed: () => Navigator.of(context).pop(),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:hustle_pos/core/network/supabase_service.dart';
 import 'package:hustle_pos/core/sync/cloud_sync_service.dart';
 import 'package:hustle_pos/core/theme/app_spacing.dart';
@@ -30,11 +31,17 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   bool _loading = true;
   bool _isAdmin = false;
   bool _busyAction = false;
+  bool _authBusy = false;
+  bool _isRegisterMode = false;
+  bool _obscurePassword = true;
   String? _error;
   List<CloudShopRecord> _shops = const [];
   String _searchQuery = '';
   _ShopFilter _filter = _ShopFilter.all;
   final _searchCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  final _confirmPasswordCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -45,7 +52,87 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    _confirmPasswordCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _adminSignIn() async {
+    final email = _emailCtrl.text.trim();
+    final password = _passwordCtrl.text;
+    if (email.isEmpty || !email.contains('@') || password.length < 6) {
+      setState(() {
+        _error = 'Enter a valid admin email and password (6+ characters).';
+      });
+      return;
+    }
+    setState(() {
+      _authBusy = true;
+      _error = null;
+    });
+    try {
+      await SupabaseService.instance.signIn(email: email, password: password);
+      if (!mounted) return;
+      await _loadPortal();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Admin sign in failed: $e');
+    } finally {
+      if (mounted) setState(() => _authBusy = false);
+    }
+  }
+
+  Future<void> _adminRegister() async {
+    final email = _emailCtrl.text.trim();
+    final password = _passwordCtrl.text;
+    final confirm = _confirmPasswordCtrl.text;
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _error = 'Enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setState(() => _error = 'Password must be at least 6 characters.');
+      return;
+    }
+    if (password != confirm) {
+      setState(() => _error = 'Passwords do not match.');
+      return;
+    }
+    setState(() {
+      _authBusy = true;
+      _error = null;
+    });
+    try {
+      await SupabaseService.instance.signUp(email: email, password: password);
+      if (!mounted) return;
+      PosFeedback.showSuccess(
+        context,
+        SupabaseService.instance.currentUser != null
+            ? 'Admin account created. Approve it in Supabase SQL Editor.'
+            : 'Account created! Verify your email, then sign in here.',
+      );
+      await _loadPortal();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Admin registration failed: $e');
+    } finally {
+      if (mounted) setState(() => _authBusy = false);
+    }
+  }
+
+  Future<void> _adminSignOut() async {
+    setState(() {
+      _authBusy = true;
+      _error = null;
+    });
+    try {
+      await SupabaseService.instance.signOut();
+      if (!mounted) return;
+      await _loadPortal();
+    } finally {
+      if (mounted) setState(() => _authBusy = false);
+    }
   }
 
   Future<void> _loadPortal() async {
@@ -385,11 +472,18 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
           ),
         ),
         actions: [
-          IconButton(
-            tooltip: 'Refresh Shops',
-            onPressed: _loading || _busyAction ? null : _loadPortal,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
+          if (_isAdmin) ...[
+            IconButton(
+              tooltip: 'Refresh Shops',
+              onPressed: _loading || _busyAction ? null : _loadPortal,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+            IconButton(
+              tooltip: 'Sign Out',
+              onPressed: _authBusy ? null : _adminSignOut,
+              icon: const Icon(Icons.logout_rounded),
+            ),
+          ],
           Padding(
             padding: const EdgeInsets.only(right: AppSpacing.sm),
             child: IconButton(
@@ -408,10 +502,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : !_isAdmin
-                    ? _AccessDeniedView(
-                        error: _error,
-                        onClose: () => Navigator.of(context).pop(),
-                      )
+                    ? _buildAdminAuthView(context)
                     : RefreshIndicator(
                         onRefresh: _loadPortal,
                         child: ListView(
@@ -552,52 +643,267 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       ),
     );
   }
-}
 
-class _AccessDeniedView extends StatelessWidget {
-  const _AccessDeniedView({required this.error, required this.onClose});
-
-  final String? error;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final posColors = context.posColors;
+  Widget _buildAdminAuthView(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.admin_panel_settings_outlined,
-            size: 56,
-            color: posColors.danger,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'Platform Admin Access Required',
-            style: theme.textTheme.titleLarge,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            error ??
-                'Your signed-in Supabase account is not listed in public.platform_admins.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+    final colors = theme.colorScheme;
+    final posColors = context.posColors;
+    final user = SupabaseService.instance.isReady
+        ? SupabaseService.instance.currentUser
+        : null;
+
+    if (!SupabaseService.instance.isReady) {
+      return Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.cloud_off_rounded, size: 56, color: posColors.danger),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Supabase Not Configured',
+              style: theme.textTheme.titleLarge,
+              textAlign: TextAlign.center,
             ),
-            textAlign: TextAlign.center,
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              _error ?? 'Configure SUPABASE_URL and SUPABASE_ANON_KEY first.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Card(
+            child: Padding(
+              padding: AppSpacing.cardPadding,
+              child: user == null
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: colors.primaryContainer,
+                                borderRadius: BorderRadius.circular(
+                                  AppSpacing.radiusSm,
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.admin_panel_settings_outlined,
+                                color: colors.primary,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Text(
+                                _isRegisterMode
+                                    ? 'Register Platform Admin'
+                                    : 'Platform Admin Sign In',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          'Separate login for Codegraspers Technologies to approve shops, manage Pro subscriptions, and waive fees.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        SegmentedButton<bool>(
+                          segments: const [
+                            ButtonSegment<bool>(
+                              value: false,
+                              icon: Icon(Icons.login_rounded),
+                              label: Text('Admin Sign In'),
+                            ),
+                            ButtonSegment<bool>(
+                              value: true,
+                              icon: Icon(Icons.person_add_alt_1_rounded),
+                              label: Text('Register Admin'),
+                            ),
+                          ],
+                          selected: {_isRegisterMode},
+                          onSelectionChanged: _authBusy
+                              ? null
+                              : (s) => setState(() {
+                                    _isRegisterMode = s.first;
+                                    _error = null;
+                                  }),
+                        ),
+                        if (_error != null) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          PosErrorBanner(message: _error!),
+                        ],
+                        const SizedBox(height: AppSpacing.md),
+                        TextField(
+                          controller: _emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'Admin Email',
+                            prefixIcon: Icon(Icons.email_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        TextField(
+                          controller: _passwordCtrl,
+                          obscureText: _obscurePassword,
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            prefixIcon: const Icon(Icons.lock_outline),
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed: () => setState(
+                                () => _obscurePassword = !_obscurePassword,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_isRegisterMode) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          TextField(
+                            controller: _confirmPasswordCtrl,
+                            obscureText: _obscurePassword,
+                            decoration: const InputDecoration(
+                              labelText: 'Confirm Password',
+                              prefixIcon: Icon(Icons.lock_reset_outlined),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: AppSpacing.md),
+                        FilledButton.icon(
+                          onPressed: _authBusy
+                              ? null
+                              : (_isRegisterMode
+                                  ? _adminRegister
+                                  : _adminSignIn),
+                          icon: Icon(
+                            _isRegisterMode
+                                ? Icons.how_to_reg_rounded
+                                : Icons.login_rounded,
+                          ),
+                          label: Text(
+                            _authBusy
+                                ? 'Please wait...'
+                                : (_isRegisterMode
+                                    ? 'Create Admin Account'
+                                    : 'Sign In to Admin Portal'),
+                          ),
+                        ),
+                      ],
+                    )
+                  : _buildPendingAdminApprovalCard(context, user.id, user.email),
+            ),
           ),
-          const SizedBox(height: AppSpacing.lg),
-          OutlinedButton.icon(
-            style: AppTheme.cancelButtonStyle(context),
-            onPressed: onClose,
-            icon: const Icon(Icons.close_rounded),
-            label: const Text('Close'),
-          ),
-        ],
+        ),
       ),
+    );
+  }
+
+  Widget _buildPendingAdminApprovalCard(
+    BuildContext context,
+    String userId,
+    String? email,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final posColors = context.posColors;
+    final safeEmail = (email ?? 'admin@example.com').replaceAll("'", "''");
+    final sql =
+        "INSERT INTO public.platform_admins (user_id, email)\n"
+        "VALUES ('$userId', '$safeEmail')\n"
+        "ON CONFLICT (user_id) DO NOTHING;";
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Icon(
+          Icons.admin_panel_settings_outlined,
+          size: 48,
+          color: posColors.warning,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          'Admin Approval Needed in Supabase',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Signed in as ${email ?? userId}, which is not yet in public.platform_admins.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Container(
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+          ),
+          child: SelectableText(
+            sql,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontFamily: 'monospace',
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: sql));
+                if (!context.mounted) return;
+                PosFeedback.showSuccess(
+                  context,
+                  'SQL copied! Paste & run it in Supabase SQL Editor.',
+                );
+              },
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              label: const Text('Copy SQL'),
+            ),
+            FilledButton.icon(
+              onPressed: _loading ? null : _loadPortal,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Check Admin Access'),
+            ),
+            OutlinedButton.icon(
+              style: AppTheme.cancelButtonStyle(context),
+              onPressed: _authBusy ? null : _adminSignOut,
+              icon: const Icon(Icons.logout_rounded, size: 18),
+              label: const Text('Sign Out'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
