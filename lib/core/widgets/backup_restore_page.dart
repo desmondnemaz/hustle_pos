@@ -57,6 +57,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   CloudShopRecord? _shopRecord;
   List<CloudShopRecord> _ownedShops = const [];
   int _pendingSyncCount = 0;
+  CloudSyncSummary _syncSummary = const CloudSyncSummary();
   List<FileObject> _cloudBackups = const [];
   bool _isPlatformAdmin = false;
   bool _obscurePassword = true;
@@ -124,6 +125,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
           : rawProfile;
       final shop = await CloudSyncService.instance.ensureShopLinked(profile);
       final ownedShops = await CloudSyncService.instance.listOwnedShops();
+      final summary = await CloudSyncService.instance.getSyncSummary();
       final pending = await CloudSyncService.instance.pendingSyncCount();
       final backups = shop == null
           ? const <FileObject>[]
@@ -134,6 +136,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       setState(() {
         _shopRecord = shop;
         _ownedShops = ownedShops;
+        _syncSummary = summary;
         _pendingSyncCount = pending;
         _cloudBackups = backups;
         _isPlatformAdmin = isAdmin;
@@ -1007,10 +1010,125 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                 ),
               ),
               const SizedBox(height: AppSpacing.xs),
-              Text(
-                '$_pendingSyncCount pending change(s) in local sync queue',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  border: Border.all(color: colors.outlineVariant),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          _pendingSyncCount == 0
+                              ? Icons.cloud_done_rounded
+                              : Icons.cloud_queue_rounded,
+                          size: 16,
+                          color: _pendingSyncCount == 0
+                              ? posColors.success
+                              : posColors.warning,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _pendingSyncCount == 0
+                                ? 'All queued changes synced'
+                                : '$_pendingSyncCount pending change(s) waiting to sync',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: _pendingSyncCount == 0
+                                  ? posColors.success
+                                  : posColors.warning,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: 4,
+                      children: [
+                        _SyncStatChip(
+                          label:
+                              'Sales: ${_syncSummary.syncedSales} synced / ${_syncSummary.unsyncedSales} pending',
+                        ),
+                        _SyncStatChip(
+                          label:
+                              'Expenses: ${_syncSummary.syncedExpenses} synced / ${_syncSummary.unsyncedExpenses} pending',
+                        ),
+                        _SyncStatChip(
+                          label:
+                              'Stock: ${_syncSummary.syncedMovements} synced / ${_syncSummary.unsyncedMovements} pending',
+                        ),
+                        _SyncStatChip(
+                          label: 'Products: ${_syncSummary.totalProducts}',
+                        ),
+                      ],
+                    ),
+                    if (_syncSummary.pendingItems.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        childrenPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: Text(
+                          'View Pending Items (${_syncSummary.pendingItems.length})',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        children: _syncSummary.pendingItems.map((item) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  item.lastError != null
+                                      ? Icons.error_outline_rounded
+                                      : Icons.schedule_rounded,
+                                  size: 15,
+                                  color: item.lastError != null
+                                      ? posColors.danger
+                                      : posColors.warning,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        item.summary,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      if (item.lastError != null)
+                                        Text(
+                                          'Error (attempt ${item.attempts}): ${item.lastError}',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                            color: posColors.danger,
+                                          ),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               if (_shopRecord != null && _shopRecord!.isPendingApproval) ...[
@@ -1196,6 +1314,32 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
               ],
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SyncStatChip extends StatelessWidget {
+  const _SyncStatChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Text(
+        label,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );

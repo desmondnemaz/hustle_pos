@@ -117,6 +117,50 @@ class CloudShopRecord extends Equatable {
       ];
 }
 
+class PendingSyncItem {
+  const PendingSyncItem({
+    required this.id,
+    required this.entityType,
+    required this.entityId,
+    required this.summary,
+    required this.createdAt,
+    this.attempts = 0,
+    this.lastError,
+  });
+
+  final String id;
+  final String entityType;
+  final String entityId;
+  final String summary;
+  final DateTime createdAt;
+  final int attempts;
+  final String? lastError;
+}
+
+class CloudSyncSummary {
+  const CloudSyncSummary({
+    this.syncedSales = 0,
+    this.unsyncedSales = 0,
+    this.syncedExpenses = 0,
+    this.unsyncedExpenses = 0,
+    this.syncedMovements = 0,
+    this.unsyncedMovements = 0,
+    this.totalProducts = 0,
+    this.pendingItems = const [],
+  });
+
+  final int syncedSales;
+  final int unsyncedSales;
+  final int syncedExpenses;
+  final int unsyncedExpenses;
+  final int syncedMovements;
+  final int unsyncedMovements;
+  final int totalProducts;
+  final List<PendingSyncItem> pendingItems;
+
+  int get totalPending => pendingItems.length;
+}
+
 /// Coordinates Supabase `.db` Storage backups and incremental `sync_queue`
 /// uploads while keeping local SQLite as the offline-first source of truth.
 class CloudSyncService {
@@ -365,6 +409,86 @@ class CloudSyncService {
       return (rows.first['cnt'] as int?) ?? 0;
     } catch (_) {
       return 0;
+    }
+  }
+
+  /// Returns synced vs unsynced counts across tables plus recent queued items.
+  Future<CloudSyncSummary> getSyncSummary() async {
+    try {
+      final db = await AppDatabase.instance.database;
+
+      Future<(int synced, int unsynced)> countTable(String table) async {
+        final rows = await db.rawQuery(
+          'SELECT sync_status, COUNT(*) AS cnt FROM $table GROUP BY sync_status',
+        );
+        var synced = 0;
+        var unsynced = 0;
+        for (final row in rows) {
+          final status = row['sync_status'] as String?;
+          final cnt = (row['cnt'] as int?) ?? 0;
+          if (status == 'synced') {
+            synced += cnt;
+          } else {
+            unsynced += cnt;
+          }
+        }
+        return (synced, unsynced);
+      }
+
+      final sales = await countTable(DatabaseTables.sales);
+      final expenses = await countTable(DatabaseTables.expenses);
+      final movements = await countTable(DatabaseTables.stockMovements);
+      final productRows = await db.rawQuery(
+        'SELECT COUNT(*) AS cnt FROM ${DatabaseTables.products} WHERE deleted_at IS NULL',
+      );
+      final totalProducts = (productRows.first['cnt'] as int?) ?? 0;
+
+      final queueRows = await db.query(
+        DatabaseTables.syncQueue,
+        orderBy: 'created_at DESC',
+        limit: 20,
+      );
+      final pendingItems = queueRows.map((row) {
+        final entityType = row['entity_type'] as String? ?? 'item';
+        var summary = entityType.toUpperCase();
+        try {
+          final payload =
+              jsonDecode(row['payload_json'] as String) as Map<String, dynamic>;
+          summary = switch (entityType) {
+            'sale' =>
+              'Sale ${payload['receipt_number'] ?? ''} (\$${(payload['total_usd'] as num?)?.toStringAsFixed(2) ?? '0.00'})',
+            'expense' =>
+              'Expense: ${payload['description'] ?? payload['category'] ?? ''}',
+            'product' => 'Product: ${payload['name'] ?? ''}',
+            'stock_movement' =>
+              'Stock (${payload['movement_type'] ?? ''}): ${payload['quantity_delta'] ?? 0}',
+            _ => entityType,
+          };
+        } catch (_) {}
+        return PendingSyncItem(
+          id: row['id'] as String,
+          entityType: entityType,
+          entityId: row['entity_id'] as String? ?? '',
+          summary: summary,
+          createdAt: DateTime.tryParse(row['created_at'] as String? ?? '') ??
+              DateTime.now(),
+          attempts: (row['attempts'] as int?) ?? 0,
+          lastError: row['last_error'] as String?,
+        );
+      }).toList();
+
+      return CloudSyncSummary(
+        syncedSales: sales.$1,
+        unsyncedSales: sales.$2,
+        syncedExpenses: expenses.$1,
+        unsyncedExpenses: expenses.$2,
+        syncedMovements: movements.$1,
+        unsyncedMovements: movements.$2,
+        totalProducts: totalProducts,
+        pendingItems: pendingItems,
+      );
+    } catch (_) {
+      return const CloudSyncSummary();
     }
   }
 
