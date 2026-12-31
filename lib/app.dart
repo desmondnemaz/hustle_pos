@@ -268,15 +268,16 @@ class _PosHomeShell extends StatefulWidget {
 class _PosHomeShellState extends State<_PosHomeShell> {
   int _activeTab = 0;
   bool _isPlatformAdmin = false;
+  String? _cloudUserEmail;
   StreamSubscription<AuthState>? _authSub;
 
   @override
   void initState() {
     super.initState();
-    _refreshAdminStatus();
+    _refreshAuthState();
     if (SupabaseService.instance.isReady) {
       _authSub = SupabaseService.instance.client.auth.onAuthStateChange
-          .listen((_) => _refreshAdminStatus());
+          .listen((_) => _refreshAuthState());
     }
   }
 
@@ -286,10 +287,16 @@ class _PosHomeShellState extends State<_PosHomeShell> {
     super.dispose();
   }
 
-  Future<void> _refreshAdminStatus() async {
+  Future<void> _refreshAuthState() async {
+    final email = SupabaseService.instance.currentUser?.email;
     final isAdmin = await SupabaseService.instance.isPlatformAdmin();
-    if (!mounted || isAdmin == _isPlatformAdmin) return;
-    setState(() => _isPlatformAdmin = isAdmin);
+    if (!mounted) return;
+    if (isAdmin != _isPlatformAdmin || email != _cloudUserEmail) {
+      setState(() {
+        _isPlatformAdmin = isAdmin;
+        _cloudUserEmail = email;
+      });
+    }
   }
 
   List<_NavDestination> _destinations(bool hasGroceries) {
@@ -377,6 +384,7 @@ class _PosHomeShellState extends State<_PosHomeShell> {
               destinations: destinations,
               activeTab: _activeTab,
               isPlatformAdmin: _isPlatformAdmin,
+              cloudUserEmail: _cloudUserEmail,
               onSelect: (index) {
                 Navigator.of(context).pop();
                 _selectTab(index);
@@ -398,6 +406,7 @@ class _PosHomeShellState extends State<_PosHomeShell> {
                 destinations: destinations,
                 activeTab: _activeTab,
                 isPlatformAdmin: _isPlatformAdmin,
+                cloudUserEmail: _cloudUserEmail,
                 onSelect: _selectTab,
                 onEditModules: widget.onEditModules,
               ),
@@ -432,6 +441,7 @@ class _PosSidebar extends StatelessWidget {
     required this.destinations,
     required this.activeTab,
     required this.isPlatformAdmin,
+    this.cloudUserEmail,
     required this.onSelect,
     required this.onEditModules,
   });
@@ -441,6 +451,7 @@ class _PosSidebar extends StatelessWidget {
   final List<_NavDestination> destinations;
   final int activeTab;
   final bool isPlatformAdmin;
+  final String? cloudUserEmail;
   final ValueChanged<int> onSelect;
   final VoidCallback onEditModules;
 
@@ -533,6 +544,7 @@ class _PosSidebar extends StatelessWidget {
                   extended: extended,
                   icon: Icons.account_circle_outlined,
                   label: 'Account',
+                  subtitle: cloudUserEmail,
                   onTap: () => CloudAccountPage.show(context),
                 ),
                 _SidebarActionTile(
@@ -686,12 +698,14 @@ class _SidebarActionTile extends StatelessWidget {
     required this.extended,
     required this.icon,
     required this.label,
+    this.subtitle,
     required this.onTap,
   });
 
   final bool extended;
   final IconData icon;
   final String label;
+  final String? subtitle;
   final VoidCallback onTap;
 
   @override
@@ -711,10 +725,27 @@ class _SidebarActionTile extends StatelessWidget {
                   Icon(icon, color: colorScheme.onSurfaceVariant, size: 20),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
-                    child: Text(
-                      label,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                      overflow: TextOverflow.ellipsis,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (subtitle != null && subtitle!.isNotEmpty)
+                          Text(
+                            subtitle!,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
                     ),
                   ),
                 ],
@@ -742,6 +773,7 @@ class _PosDrawer extends StatelessWidget {
     required this.destinations,
     required this.activeTab,
     required this.isPlatformAdmin,
+    this.cloudUserEmail,
     required this.onSelect,
     required this.onEditModules,
   });
@@ -750,6 +782,7 @@ class _PosDrawer extends StatelessWidget {
   final List<_NavDestination> destinations;
   final int activeTab;
   final bool isPlatformAdmin;
+  final String? cloudUserEmail;
   final ValueChanged<int> onSelect;
   final VoidCallback onEditModules;
 
@@ -878,6 +911,11 @@ class _PosDrawer extends StatelessWidget {
                     dense: true,
                     leading: const Icon(Icons.account_circle_outlined),
                     title: const Text('Account & Profile'),
+                    subtitle: Text(
+                      cloudUserEmail ?? 'Not signed in',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     onTap: () {
                       Navigator.of(context).pop();
                       CloudAccountPage.show(context);
