@@ -160,7 +160,7 @@ class PosHomeDashboard extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           BlocBuilder<SalesHistoryCubit, SalesHistoryState>(
             builder: (context, salesState) {
-              final recent = salesState.sales.take(5).toList();
+              final recent = salesState.sales.take(3).toList();
               if (recent.isEmpty) {
                 return Card(
                   child: Padding(
@@ -217,87 +217,40 @@ class PosHomeDashboard extends StatelessWidget {
               );
             },
           ),
-          if (hasGroceries) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Stock & Expiry Alerts',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                TextButton(
-                  onPressed: () => onNavigate(2),
-                  child: const Text('Manage'),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
+          if (hasGroceries)
             BlocBuilder<GroceriesCubit, GroceriesState>(
               builder: (context, grocState) {
-                final alerts = grocState.products
-                    .where(
-                      (p) =>
-                          p.isOutOfStock ||
-                          p.isLowStock ||
-                          p.isExpired ||
-                          p.isExpiringSoon,
-                    )
-                    .take(5)
-                    .toList();
+                final alertCount =
+                    grocState.lowStockCount + grocState.expiringCount;
+                if (alertCount == 0) return const SizedBox.shrink();
 
-                if (alerts.isEmpty) {
-                  return Card(
-                    child: Padding(
-                      padding: AppSpacing.cardPadding,
-                      child: Row(
-                        children: [
-                          Icon(Icons.check_circle, color: posColors.success),
-                          const SizedBox(width: AppSpacing.sm),
-                          const Expanded(
-                            child: Text('All grocery stock levels look healthy.'),
-                          ),
-                        ],
+                return Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.md),
+                  child: Card(
+                    color: posColors.warningContainer,
+                    elevation: 0,
+                    child: ListTile(
+                      onTap: () => onNavigate(2),
+                      leading: Icon(
+                        Icons.warning_amber_rounded,
+                        color: posColors.warning,
+                      ),
+                      title: Text(
+                        '$alertCount item(s) need stock or expiry attention',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              color: posColors.warning,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right,
+                        color: posColors.warning,
                       ),
                     ),
-                  );
-                }
-
-                return Card(
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < alerts.length; i++) ...[
-                        if (i > 0) const Divider(),
-                        ListTile(
-                          onTap: () => onNavigate(2),
-                          leading: Icon(
-                            alerts[i].isOutOfStock || alerts[i].isExpired
-                                ? Icons.warning_amber_rounded
-                                : Icons.inventory_2_outlined,
-                            color: alerts[i].isOutOfStock || alerts[i].isExpired
-                                ? posColors.danger
-                                : posColors.warning,
-                          ),
-                          title: Text(
-                            alerts[i].name,
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                          subtitle: Text(
-                            alerts[i].isExpired
-                                ? 'Expired • ${alerts[i].stockQty.toStringAsFixed(0)} in stock'
-                                : alerts[i].isExpiringSoon
-                                    ? 'Expiring soon • ${alerts[i].stockQty.toStringAsFixed(0)} in stock'
-                                    : '${alerts[i].stockQty.toStringAsFixed(0)} left (min ${alerts[i].lowStockThreshold.toStringAsFixed(0)})',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                        ),
-                      ],
-                    ],
                   ),
                 );
               },
             ),
-          ],
         ],
       ),
       ),
