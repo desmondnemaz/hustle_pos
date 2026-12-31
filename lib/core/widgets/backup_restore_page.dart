@@ -20,9 +20,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Standalone page for saving and restoring local SQLite backups (`.db`).
 class BackupRestorePage extends StatefulWidget {
-  const BackupRestorePage({super.key});
+  const BackupRestorePage({
+    super.key,
+    this.initialTabIndex = 0,
+  });
 
-  static Future<void> show(BuildContext context) {
+  final int initialTabIndex;
+
+  static Future<void> show(
+    BuildContext context, {
+    int initialTabIndex = 0,
+  }) {
     final businessCubit = context.read<BusinessSetupCubit>();
     final groceriesCubit = context.read<GroceriesCubit>();
     final salesHistoryCubit = context.read<SalesHistoryCubit>();
@@ -39,7 +47,7 @@ class BackupRestorePage extends StatefulWidget {
             BlocProvider.value(value: expensesCubit),
             BlocProvider.value(value: auditTrailCubit),
           ],
-          child: const BackupRestorePage(),
+          child: BackupRestorePage(initialTabIndex: initialTabIndex),
         ),
       ),
     );
@@ -600,6 +608,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
 
     return DefaultTabController(
       length: 2,
+      initialIndex: widget.initialTabIndex.clamp(0, 1),
       child: Scaffold(
         appBar: AppBar(
           title: Text.rich(

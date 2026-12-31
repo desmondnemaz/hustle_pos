@@ -13,6 +13,7 @@ import 'package:hustle_pos/core/utils/responsive.dart';
 import 'package:hustle_pos/core/widgets/backup_restore_page.dart';
 import 'package:hustle_pos/core/widgets/pos_about_dialog.dart';
 import 'package:hustle_pos/core/widgets/pos_splash_screen.dart';
+import 'package:hustle_pos/core/widgets/welcome_choice_screen.dart';
 import 'package:hustle_pos/features/admin/presentation/screens/admin_portal_page.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:hustle_pos/features/business_setup/data/business_setup_repository.dart';
@@ -79,6 +80,7 @@ class _HustlePosAppState extends State<HustlePosApp> {
   late ThemeMode _themeMode;
   bool _splashComplete = false;
   bool _reposReady = false;
+  bool _welcomeDismissed = false;
   BusinessSetupRepository? _setupRepository;
   GroceryRepository? _groceryRepository;
   SalesRepository? _salesRepository;
@@ -198,6 +200,14 @@ class _HustlePosAppState extends State<HustlePosApp> {
                   }
 
                   if (state.status != BusinessSetupStatus.completed) {
+                    if (!_welcomeDismissed &&
+                        SupabaseService.instance.isReady &&
+                        SupabaseService.instance.currentUser == null) {
+                      return WelcomeChoiceScreen(
+                        onContinueOffline: () =>
+                            setState(() => _welcomeDismissed = true),
+                      );
+                    }
                     return const BusinessSetupScreen();
                   }
 
