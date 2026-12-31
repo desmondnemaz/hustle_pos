@@ -177,6 +177,22 @@ class CloudSyncService {
 
   SupabaseClient get _client => SupabaseService.instance.client;
 
+  /// Returns true when the device has an active network connection.
+  Future<bool> isOnline() async {
+    try {
+      final results = await Connectivity().checkConnectivity();
+      return results.any((r) => r != ConnectivityResult.none);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Emits connectivity changes as a simple online/offline boolean stream.
+  Stream<bool> get onConnectivityChanged => Connectivity()
+      .onConnectivityChanged
+      .map((results) => results.any((r) => r != ConnectivityResult.none))
+      .distinct();
+
   Future<File?> _autoSyncFile() async {
     if (kIsWeb) return null;
     final dbPath = await AppDatabase.instance.getDatabasePath();

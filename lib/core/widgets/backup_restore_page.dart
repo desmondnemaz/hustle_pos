@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hustle_pos/core/database/database_backup_service.dart';
@@ -59,6 +61,8 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   int _pendingSyncCount = 0;
   CloudSyncSummary _syncSummary = const CloudSyncSummary();
   bool _autoSyncEnabled = true;
+  bool _isOnline = true;
+  StreamSubscription<bool>? _connectivitySub;
   List<FileObject> _cloudBackups = const [];
   bool _isPlatformAdmin = false;
   bool _obscurePassword = true;
@@ -79,11 +83,26 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
     if (existingName.isNotEmpty) {
       _shopNameCtrl.text = existingName;
     }
+    _initConnectivity();
     _refreshCloudState();
+  }
+
+  Future<void> _initConnectivity() async {
+    final online = await CloudSyncService.instance.isOnline();
+    if (mounted) setState(() => _isOnline = online);
+    _connectivitySub =
+        CloudSyncService.instance.onConnectivityChanged.listen((online) {
+      if (!mounted) return;
+      setState(() => _isOnline = online);
+      if (online && _autoSyncEnabled) {
+        _refreshCloudState();
+      }
+    });
   }
 
   @override
   void dispose() {
+    _connectivitySub?.cancel();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     _confirmPasswordCtrl.dispose();
@@ -129,10 +148,12 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       final summary = await CloudSyncService.instance.getSyncSummary();
       final pending = await CloudSyncService.instance.pendingSyncCount();
       final autoSync = await CloudSyncService.instance.isAutoSyncEnabled();
-      final backups = shop == null
+      final online = await CloudSyncService.instance.isOnline();
+      final backups = (shop == null || !online)
           ? const <FileObject>[]
           : await CloudSyncService.instance.listCloudBackups(shop.id);
-      final isAdmin = await SupabaseService.instance.isPlatformAdmin();
+      final isAdmin =
+          online ? await SupabaseService.instance.isPlatformAdmin() : false;
 
       if (!mounted) return;
       setState(() {
@@ -141,6 +162,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
         _syncSummary = summary;
         _pendingSyncCount = pending;
         _autoSyncEnabled = autoSync;
+        _isOnline = online;
         _cloudBackups = backups;
         _isPlatformAdmin = isAdmin;
         _cloudLoading = false;
@@ -957,12 +979,71 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else ...[
-              Text(
-                'Signed in as ${user.email ?? user.id}',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Signed in as ${user.email ?? user.id}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _isOnline
+                          ? posColors.successContainer
+                          : posColors.dangerContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _isOnline
+                              ? Icons.wifi_rounded
+                              : Icons.wifi_off_rounded,
+                          size: 13,
+                          color: _isOnline
+                              ? posColors.success
+                              : posColors.danger,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _isOnline ? 'Online' : 'Offline',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: _isOnline
+                                ? posColors.success
+                                : posColors.danger,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
+              if (!_isOnline) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: posColors.warningContainer,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  ),
+                  child: Text(
+                    'Device is offline. Your sales and stock changes are saved locally and will sync when internet is restored.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: posColors.warning,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
               if (_ownedShops.length > 1 && _shopRecord != null) ...[
                 const SizedBox(height: AppSpacing.sm),
                 DropdownButtonFormField<String>(
@@ -1290,6 +1371,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                 children: [
                   FilledButton.icon(
                     onPressed: (_cloudBusy ||
+                            !_isOnline ||
                             _shopRecord == null ||
                             !_shopRecord!.hasProAccess)
                         ? null
@@ -1299,6 +1381,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                   ),
                   OutlinedButton.icon(
                     onPressed: (_cloudBusy ||
+                            !_isOnline ||
                             _shopRecord == null ||
                             !_shopRecord!.hasProAccess)
                         ? null
@@ -1308,6 +1391,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                   ),
                   OutlinedButton.icon(
                     onPressed: (_cloudBusy ||
+                            !_isOnline ||
                             _shopRecord == null ||
                             !_shopRecord!.hasProAccess)
                         ? null
