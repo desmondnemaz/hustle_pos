@@ -58,6 +58,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   List<CloudShopRecord> _ownedShops = const [];
   int _pendingSyncCount = 0;
   CloudSyncSummary _syncSummary = const CloudSyncSummary();
+  bool _autoSyncEnabled = true;
   List<FileObject> _cloudBackups = const [];
   bool _isPlatformAdmin = false;
   bool _obscurePassword = true;
@@ -127,6 +128,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       final ownedShops = await CloudSyncService.instance.listOwnedShops();
       final summary = await CloudSyncService.instance.getSyncSummary();
       final pending = await CloudSyncService.instance.pendingSyncCount();
+      final autoSync = await CloudSyncService.instance.isAutoSyncEnabled();
       final backups = shop == null
           ? const <FileObject>[]
           : await CloudSyncService.instance.listCloudBackups(shop.id);
@@ -138,6 +140,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
         _ownedShops = ownedShops;
         _syncSummary = summary;
         _pendingSyncCount = pending;
+        _autoSyncEnabled = autoSync;
         _cloudBackups = backups;
         _isPlatformAdmin = isAdmin;
         _cloudLoading = false;
@@ -1008,6 +1011,44 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                   icon: const Icon(Icons.add_business_outlined, size: 18),
                   label: const Text('Register Another Shop'),
                 ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(
+                  _autoSyncEnabled
+                      ? 'Sync Mode: Automatic'
+                      : 'Sync Mode: Manual',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: Text(
+                  _autoSyncEnabled
+                      ? 'Automatically syncs when internet is connected'
+                      : 'Only syncs when you tap "Sync Now" (saves mobile data)',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                value: _autoSyncEnabled,
+                onChanged: _cloudBusy
+                    ? null
+                    : (enabled) async {
+                        setState(() => _autoSyncEnabled = enabled);
+                        await CloudSyncService.instance
+                            .setAutoSyncEnabled(enabled);
+                        if (!mounted) return;
+                        PosFeedback.showSuccess(
+                          context,
+                          enabled
+                              ? 'Automatic syncing enabled.'
+                              : 'Switched to manual syncing.',
+                        );
+                        if (enabled) {
+                          await _refreshCloudState();
+                        }
+                      },
               ),
               const SizedBox(height: AppSpacing.xs),
               Container(

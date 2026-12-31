@@ -173,8 +173,48 @@ class CloudSyncService {
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   bool _syncInProgress = false;
   String? _selectedShopId;
+  bool? _autoSyncEnabled;
 
   SupabaseClient get _client => SupabaseService.instance.client;
+
+  Future<File?> _autoSyncFile() async {
+    if (kIsWeb) return null;
+    final dbPath = await AppDatabase.instance.getDatabasePath();
+    return File(p.join(p.dirname(dbPath), 'auto_sync_enabled.txt'));
+  }
+
+  /// Returns whether automatic background syncing is enabled (default: true).
+  Future<bool> isAutoSyncEnabled() async {
+    if (_autoSyncEnabled != null) return _autoSyncEnabled!;
+    try {
+      final file = await _autoSyncFile();
+      if (file != null && await file.exists()) {
+        final content = (await file.readAsString()).trim().toLowerCase();
+        _autoSyncEnabled = content != 'false';
+        return _autoSyncEnabled!;
+      }
+    } catch (_) {
+      // Fallback to true.
+    }
+    _autoSyncEnabled = true;
+    return true;
+  }
+
+  Future<void> setAutoSyncEnabled(bool enabled) async {
+    _autoSyncEnabled = enabled;
+    try {
+      final file = await _autoSyncFile();
+      if (file != null) {
+        await file.parent.create(recursive: true);
+        await file.writeAsString(enabled ? 'true' : 'false', flush: true);
+      }
+    } catch (_) {
+      // Non-fatal.
+    }
+    if (enabled) {
+      unawaited(tryAutoSync());
+    }
+  }
 
   Future<File?> _selectedShopFile() async {
     if (kIsWeb) return null;
@@ -252,6 +292,7 @@ class CloudSyncService {
   /// Best-effort background sync; never throws or blocks offline POS usage.
   Future<int> tryAutoSync() async {
     if (_syncInProgress) return 0;
+    if (!await isAutoSyncEnabled()) return 0;
     final user = SupabaseService.instance.currentUser;
     if (!SupabaseService.instance.isReady || user == null) return 0;
 
