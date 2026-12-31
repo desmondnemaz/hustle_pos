@@ -11,6 +11,7 @@ import 'package:hustle_pos/core/theme/hustle_pos_wordmark.dart';
 import 'package:hustle_pos/core/theme/pos_theme_extension.dart';
 import 'package:hustle_pos/core/utils/responsive.dart';
 import 'package:hustle_pos/core/widgets/backup_restore_page.dart';
+import 'package:hustle_pos/core/widgets/cloud_account_page.dart';
 import 'package:hustle_pos/core/widgets/pos_about_dialog.dart';
 import 'package:hustle_pos/core/widgets/pos_splash_screen.dart';
 import 'package:hustle_pos/core/widgets/welcome_choice_screen.dart';
@@ -530,6 +531,12 @@ class _PosSidebar extends StatelessWidget {
                 ),
                 _SidebarActionTile(
                   extended: extended,
+                  icon: Icons.account_circle_outlined,
+                  label: 'Account',
+                  onTap: () => CloudAccountPage.show(context),
+                ),
+                _SidebarActionTile(
+                  extended: extended,
                   icon: Icons.backup_outlined,
                   label: 'Backup',
                   onTap: () => BackupRestorePage.show(context),
@@ -866,6 +873,15 @@ class _PosDrawer extends StatelessWidget {
                     leading: const Icon(Icons.tune),
                     title: const Text('Configure Modules'),
                     onTap: onEditModules,
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.account_circle_outlined),
+                    title: const Text('Account & Profile'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      CloudAccountPage.show(context);
+                    },
                   ),
                   ListTile(
                     dense: true,

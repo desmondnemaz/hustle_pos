@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hustle_pos/core/theme/app_spacing.dart';
 import 'package:hustle_pos/core/theme/hustle_pos_wordmark.dart';
 import 'package:hustle_pos/core/theme/pos_theme_extension.dart';
-import 'package:hustle_pos/core/widgets/backup_restore_page.dart';
+import 'package:hustle_pos/core/widgets/cloud_account_page.dart';
 import 'package:hustle_pos/features/admin/presentation/screens/admin_portal_page.dart';
 
 /// First-time welcome choice letting new users either proceed offline without
@@ -156,10 +156,7 @@ class WelcomeChoiceScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.md),
                           OutlinedButton.icon(
-                            onPressed: () => BackupRestorePage.show(
-                              context,
-                              initialTabIndex: 1,
-                            ),
+                            onPressed: () => CloudAccountPage.show(context),
                             icon: const Icon(Icons.cloud_outlined),
                             label: const Text('Sign In / Register Shop'),
                           ),
