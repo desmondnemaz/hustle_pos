@@ -138,7 +138,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       if (!mounted) return;
       setState(() {
         _cloudLoading = false;
-        _error = 'Cloud backup error: $e';
+        _error = SupabaseService.friendlyError(e);
       });
     }
   }
@@ -226,7 +226,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       await _refreshCloudState();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Cloud backup failed: $e');
+      setState(() => _error = SupabaseService.friendlyError(e));
     } finally {
       if (mounted) {
         setState(() {
@@ -256,7 +256,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       await _refreshCloudState();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Full sync failed: $e');
+      setState(() => _error = SupabaseService.friendlyError(e));
     } finally {
       if (mounted) {
         setState(() {
@@ -295,7 +295,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       await _refreshCloudState();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Cloud restore failed: $e');
+      setState(() => _error = SupabaseService.friendlyError(e));
     } finally {
       if (mounted) {
         setState(() {

@@ -81,7 +81,7 @@ class _PasswordResetDialogState extends State<PasswordResetDialog> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = 'Could not send reset code: $e';
+        _error = SupabaseService.friendlyError(e);
       });
     }
   }
@@ -125,7 +125,7 @@ class _PasswordResetDialogState extends State<PasswordResetDialog> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = 'Reset failed: $e';
+        _error = SupabaseService.friendlyError(e);
       });
     }
   }

@@ -78,7 +78,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       await _loadPortal();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Admin sign in failed: $e');
+      setState(() => _error = SupabaseService.friendlyError(e));
     } finally {
       if (mounted) setState(() => _authBusy = false);
     }
@@ -116,7 +116,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       await _loadPortal();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Admin registration failed: $e');
+      setState(() => _error = SupabaseService.friendlyError(e));
     } finally {
       if (mounted) setState(() => _authBusy = false);
     }
@@ -193,7 +193,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Failed to load shops: $e';
+        _error = SupabaseService.friendlyError(e);
       });
     }
   }
@@ -247,7 +247,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       await _loadPortal();
     } catch (e) {
       if (!mounted) return;
-      PosFeedback.showError(context, 'Update failed: $e');
+      PosFeedback.showError(context, SupabaseService.friendlyError(e));
     } finally {
       if (mounted) {
         setState(() => _busyAction = false);

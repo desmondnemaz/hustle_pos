@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -106,5 +108,67 @@ class SupabaseService {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Converts raw Supabase, Storage, and network exceptions into specific,
+  /// user-friendly error messages.
+  static String friendlyError(Object error) {
+    if (error is AuthException) {
+      final msg = error.message.toLowerCase();
+      final code = (error.code ?? '').toLowerCase();
+      if (code == 'invalid_credentials' ||
+          msg.contains('invalid login credentials')) {
+        return 'Incorrect email or password. Please check and try again.';
+      }
+      if (code == 'email_not_confirmed' || msg.contains('email not confirmed')) {
+        return 'Please verify your email address from your inbox before signing in.';
+      }
+      if (code == 'user_already_exists' || msg.contains('already registered')) {
+        return 'An account with this email already exists. Try signing in instead.';
+      }
+      if (code == 'weak_password' || msg.contains('password should be')) {
+        return 'Password is too weak. Use at least 6 characters.';
+      }
+      if (code.contains('rate_limit') || msg.contains('rate limit')) {
+        return 'Too many attempts. Please wait a minute and try again.';
+      }
+      if (code == 'otp_expired' ||
+          msg.contains('expired') ||
+          msg.contains('invalid') && msg.contains('token')) {
+        return 'Recovery code is invalid or expired. Request a new 6-digit code.';
+      }
+      return error.message;
+    }
+
+    if (error is PostgrestException) {
+      final msg = error.message.toLowerCase();
+      final code = (error.code ?? '').toUpperCase();
+      if (code == 'PGRST204' || msg.contains('does not exist')) {
+        return 'Cloud database schema needs updating. Run the latest schema.sql in Supabase SQL Editor.';
+      }
+      if (code == 'PGRST202' || msg.contains('delete_my_account')) {
+        return 'Account deletion is not enabled on the server yet. Run the latest schema.sql in Supabase.';
+      }
+      if (code == '42501' || msg.contains('row-level security')) {
+        return 'Permission denied for this account.';
+      }
+      return error.message;
+    }
+
+    if (error is StorageException) {
+      return error.message;
+    }
+
+    if (error is SocketException ||
+        error.toString().contains('Failed host lookup') ||
+        error.toString().contains('SocketException')) {
+      return 'No internet connection. Check your Wi-Fi or mobile data and try again.';
+    }
+
+    if (error is StateError) {
+      return error.message;
+    }
+
+    return error.toString().replaceFirst('Exception: ', '');
   }
 }

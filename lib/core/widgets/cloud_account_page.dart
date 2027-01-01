@@ -140,7 +140,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Failed to load account status: $e';
+        _error = SupabaseService.friendlyError(e);
       });
     }
   }
@@ -167,7 +167,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       await _refreshState();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Sign in failed: $e');
+      setState(() => _error = SupabaseService.friendlyError(e));
     } finally {
       if (mounted) {
         setState(() {
@@ -237,7 +237,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       await _refreshState();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Registration failed: $e');
+      setState(() => _error = SupabaseService.friendlyError(e));
     } finally {
       if (mounted) {
         setState(() {
@@ -285,7 +285,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       await _refreshState();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Could not delete account: $e');
+      setState(() => _error = SupabaseService.friendlyError(e));
     } finally {
       if (mounted) {
         setState(() {
@@ -331,7 +331,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       await _refreshState();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Sync failed: $e');
+      setState(() => _error = SupabaseService.friendlyError(e));
     } finally {
       if (mounted) {
         setState(() {
@@ -452,7 +452,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
         await _refreshState();
       } catch (e) {
         if (!mounted) return;
-        setState(() => _error = 'Failed to register shop: $e');
+        setState(() => _error = SupabaseService.friendlyError(e));
       } finally {
         if (mounted) {
           setState(() {
