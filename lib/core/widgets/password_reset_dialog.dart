@@ -12,19 +12,25 @@ class PasswordResetDialog extends StatefulWidget {
   const PasswordResetDialog({
     super.key,
     this.initialEmail = '',
+    this.useAdminClient = false,
   });
 
   final String initialEmail;
+  final bool useAdminClient;
 
   static const String supportEmail = 'desmondnemaunga@gmail.com';
 
   static Future<bool> show(
     BuildContext context, {
     String initialEmail = '',
+    bool useAdminClient = false,
   }) async {
     final result = await showDialog<bool>(
       context: context,
-      builder: (_) => PasswordResetDialog(initialEmail: initialEmail),
+      builder: (_) => PasswordResetDialog(
+        initialEmail: initialEmail,
+        useAdminClient: useAdminClient,
+      ),
     );
     return result ?? false;
   }
@@ -71,7 +77,11 @@ class _PasswordResetDialogState extends State<PasswordResetDialog> {
       _error = null;
     });
     try {
-      await SupabaseService.instance.resetPassword(email);
+      if (widget.useAdminClient) {
+        await SupabaseService.instance.adminResetPassword(email);
+      } else {
+        await SupabaseService.instance.resetPassword(email);
+      }
       if (!mounted) return;
       setState(() {
         _codeSent = true;
@@ -114,6 +124,7 @@ class _PasswordResetDialogState extends State<PasswordResetDialog> {
         email: email,
         code: code,
         newPassword: password,
+        useAdminClient: widget.useAdminClient,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);

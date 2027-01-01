@@ -73,7 +73,10 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       _error = null;
     });
     try {
-      await SupabaseService.instance.signIn(email: email, password: password);
+      await SupabaseService.instance.adminSignIn(
+        email: email,
+        password: password,
+      );
       if (!mounted) return;
       await _loadPortal();
     } catch (e) {
@@ -105,11 +108,14 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       _error = null;
     });
     try {
-      await SupabaseService.instance.signUp(email: email, password: password);
+      await SupabaseService.instance.adminSignUp(
+        email: email,
+        password: password,
+      );
       if (!mounted) return;
       PosFeedback.showSuccess(
         context,
-        SupabaseService.instance.currentUser != null
+        SupabaseService.instance.currentAdminUser != null
             ? 'Admin account created. Approve it in Supabase SQL Editor.'
             : 'Account created! Verify your email, then sign in here.',
       );
@@ -128,7 +134,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       _error = null;
     });
     try {
-      await SupabaseService.instance.signOut();
+      await SupabaseService.instance.adminSignOut();
       if (!mounted) return;
       await _loadPortal();
     } finally {
@@ -140,6 +146,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     final reset = await PasswordResetDialog.show(
       context,
       initialEmail: _emailCtrl.text.trim(),
+      useAdminClient: true,
     );
     if (reset && mounted) {
       await _loadPortal();
@@ -163,7 +170,8 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
         return;
       }
 
-      final isAdmin = await SupabaseService.instance.isPlatformAdmin();
+      final isAdmin =
+          await SupabaseService.instance.isAdminSessionAuthorized();
       if (!mounted) return;
 
       if (!isAdmin) {
@@ -174,7 +182,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
         return;
       }
 
-      final rows = await SupabaseService.instance.client
+      final rows = await SupabaseService.instance.adminClient
           .from('shops')
           .select()
           .order('created_at', ascending: false);
@@ -238,7 +246,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       _error = null;
     });
     try {
-      await SupabaseService.instance.client
+      await SupabaseService.instance.adminClient
           .from('shops')
           .update(updates)
           .eq('id', shop.id);
@@ -743,7 +751,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     final colors = theme.colorScheme;
     final posColors = context.posColors;
     final user = SupabaseService.instance.isReady
-        ? SupabaseService.instance.currentUser
+        ? SupabaseService.instance.currentAdminUser
         : null;
 
     if (!SupabaseService.instance.isReady) {

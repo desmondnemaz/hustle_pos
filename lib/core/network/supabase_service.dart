@@ -29,12 +29,22 @@ class SupabaseService {
   static final SupabaseService instance = SupabaseService._();
 
   bool _initialized = false;
+  SupabaseClient? _adminClient;
 
   bool get isReady => _initialized && SupabaseConfig.isConfigured;
 
   SupabaseClient get client => Supabase.instance.client;
 
+  /// Isolated Supabase client for Admin Portal so admin login/logout never
+  /// overwrites or signs out the active Shop Owner session.
+  SupabaseClient get adminClient => _adminClient ??= SupabaseClient(
+        SupabaseConfig.url,
+        SupabaseConfig.anonKey,
+      );
+
   User? get currentUser => isReady ? client.auth.currentUser : null;
+
+  User? get currentAdminUser => isReady ? adminClient.auth.currentUser : null;
 
   /// Initializes Supabase if credentials are configured. Safe to call on
   /// startup; never blocks or throws in offline-only mode.
@@ -84,15 +94,61 @@ class SupabaseService {
     required String email,
     required String code,
     required String newPassword,
+    bool useAdminClient = false,
   }) async {
-    await client.auth.verifyOTP(
+    final target = useAdminClient ? adminClient : client;
+    await target.auth.verifyOTP(
       email: email.trim(),
       token: code.trim(),
       type: OtpType.recovery,
     );
-    await client.auth.updateUser(
+    await target.auth.updateUser(
       UserAttributes(password: newPassword),
     );
+  }
+
+  Future<void> adminSignIn({
+    required String email,
+    required String password,
+  }) async {
+    await adminClient.auth.signInWithPassword(
+      email: email.trim(),
+      password: password,
+    );
+  }
+
+  Future<void> adminSignUp({
+    required String email,
+    required String password,
+  }) async {
+    await adminClient.auth.signUp(
+      email: email.trim(),
+      password: password,
+    );
+  }
+
+  Future<void> adminSignOut() async {
+    if (!isReady) return;
+    await adminClient.auth.signOut();
+  }
+
+  Future<void> adminResetPassword(String email) async {
+    await adminClient.auth.resetPasswordForEmail(email.trim());
+  }
+
+  Future<bool> isAdminSessionAuthorized() async {
+    final user = currentAdminUser;
+    if (!isReady || user == null) return false;
+    try {
+      final rows = await adminClient
+          .from('platform_admins')
+          .select('user_id')
+          .eq('user_id', user.id)
+          .limit(1);
+      return rows.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> isPlatformAdmin() async {
