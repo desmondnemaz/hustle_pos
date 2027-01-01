@@ -5,6 +5,7 @@ import 'package:hustle_pos/core/sync/cloud_sync_service.dart';
 import 'package:hustle_pos/core/theme/app_spacing.dart';
 import 'package:hustle_pos/core/theme/app_theme.dart';
 import 'package:hustle_pos/core/theme/pos_theme_extension.dart';
+import 'package:hustle_pos/core/widgets/password_reset_dialog.dart';
 import 'package:hustle_pos/core/widgets/pos_feedback.dart';
 import 'package:intl/intl.dart';
 
@@ -132,6 +133,16 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       await _loadPortal();
     } finally {
       if (mounted) setState(() => _authBusy = false);
+    }
+  }
+
+  Future<void> _adminResetPassword() async {
+    final reset = await PasswordResetDialog.show(
+      context,
+      initialEmail: _emailCtrl.text.trim(),
+    );
+    if (reset && mounted) {
+      await _loadPortal();
     }
   }
 
@@ -863,6 +874,15 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                             ),
                           ),
                         ),
+                        if (!_isRegisterMode)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed:
+                                  _authBusy ? null : _adminResetPassword,
+                              child: const Text('Forgot Password?'),
+                            ),
+                          ),
                         if (_isRegisterMode) ...[
                           const SizedBox(height: AppSpacing.sm),
                           TextField(

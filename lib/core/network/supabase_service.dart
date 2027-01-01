@@ -74,6 +74,25 @@ class SupabaseService {
     await client.auth.signOut();
   }
 
+  Future<void> resetPassword(String email) async {
+    await client.auth.resetPasswordForEmail(email.trim());
+  }
+
+  Future<void> completePasswordResetWithCode({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    await client.auth.verifyOTP(
+      email: email.trim(),
+      token: code.trim(),
+      type: OtpType.recovery,
+    );
+    await client.auth.updateUser(
+      UserAttributes(password: newPassword),
+    );
+  }
+
   Future<bool> isPlatformAdmin() async {
     final user = currentUser;
     if (!isReady || user == null) return false;

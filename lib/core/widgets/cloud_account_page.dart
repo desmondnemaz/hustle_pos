@@ -8,6 +8,7 @@ import 'package:hustle_pos/core/theme/app_spacing.dart';
 import 'package:hustle_pos/core/theme/app_theme.dart';
 import 'package:hustle_pos/core/theme/pos_theme_extension.dart';
 import 'package:hustle_pos/core/utils/responsive.dart';
+import 'package:hustle_pos/core/widgets/password_reset_dialog.dart';
 import 'package:hustle_pos/core/widgets/pos_feedback.dart';
 import 'package:hustle_pos/features/admin/presentation/screens/admin_portal_page.dart';
 import 'package:hustle_pos/features/business_setup/presentation/cubit/business_setup_cubit.dart';
@@ -255,6 +256,16 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       await _refreshState();
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _resetPassword() async {
+    final reset = await PasswordResetDialog.show(
+      context,
+      initialEmail: _emailCtrl.text.trim(),
+    );
+    if (reset && mounted) {
+      await _refreshState();
     }
   }
 
@@ -630,6 +641,14 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
                     ),
                   ),
                 ),
+                if (!_isRegisterMode)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _busy ? null : _resetPassword,
+                      child: const Text('Forgot Password?'),
+                    ),
+                  ),
                 if (_isRegisterMode) ...[
                   const SizedBox(height: AppSpacing.sm),
                   TextField(
