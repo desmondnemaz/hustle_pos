@@ -305,6 +305,22 @@ class CloudSyncService {
     _connectivitySub = null;
   }
 
+  /// Permanently deletes the signed-in user's cloud account, shops, and cloud
+  /// backups via `public.delete_my_account()`, leaving local SQLite intact.
+  Future<void> deleteCloudAccount() async {
+    if (!SupabaseService.instance.isReady ||
+        SupabaseService.instance.currentUser == null) {
+      throw StateError('No cloud account is signed in.');
+    }
+    await _client.rpc('delete_my_account');
+    await setSelectedShopId(null);
+    try {
+      await SupabaseService.instance.signOut();
+    } catch (_) {
+      // Session is already invalidated once auth.users row is deleted.
+    }
+  }
+
   /// Best-effort background sync; never throws or blocks offline POS usage.
   Future<int> tryAutoSync() async {
     if (_syncInProgress) return 0;

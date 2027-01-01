@@ -307,3 +307,36 @@ CREATE POLICY "Owners manage own shop backups"
       OR public.is_platform_admin()
     )
   );
+
+-- ============================================================================
+-- Self-Service Account Deletion (Required for Google Play / App Store)
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.delete_my_account()
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, storage
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated.';
+  END IF;
+
+  IF public.is_platform_admin() THEN
+    RAISE EXCEPTION 'Platform admins cannot self-delete from the app.';
+  END IF;
+
+  DELETE FROM storage.objects
+  WHERE bucket_id = 'shop-backups'
+    AND (storage.foldername(name))[1] IN (
+      SELECT id::text FROM public.shops WHERE owner_user_id = v_uid
+    );
+
+  DELETE FROM auth.users WHERE id = v_uid;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.delete_my_account() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.delete_my_account() TO authenticated;

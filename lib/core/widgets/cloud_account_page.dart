@@ -259,6 +259,43 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
     }
   }
 
+  Future<void> _deleteCloudAccount() async {
+    final confirmed = await PosFeedback.confirm(
+      context,
+      title: 'Delete Cloud Account',
+      message:
+          'This permanently deletes your HustlePOS cloud account, registered shops, and cloud backups. Your local offline POS data on this device will NOT be deleted. Continue?',
+      confirmLabel: 'Delete Account',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() {
+      _busy = true;
+      _statusMessage = 'Deleting cloud account...';
+      _error = null;
+    });
+    try {
+      await CloudSyncService.instance.deleteCloudAccount();
+      if (!mounted) return;
+      PosFeedback.showSuccess(
+        context,
+        'Cloud account deleted. Local offline POS data is untouched.',
+      );
+      await _refreshState();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not delete account: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _statusMessage = null;
+        });
+      }
+    }
+  }
+
   Future<void> _resetPassword() async {
     final reset = await PasswordResetDialog.show(
       context,
@@ -895,6 +932,17 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
                   icon: const Icon(Icons.logout_rounded),
                   label: const Text('Sign Out'),
                 ),
+                if (!_isPlatformAdmin)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: posColors.danger,
+                    ),
+                    onPressed: (_busy || !_isOnline)
+                        ? null
+                        : _deleteCloudAccount,
+                    icon: const Icon(Icons.delete_forever_outlined),
+                    label: const Text('Delete Cloud Account'),
+                  ),
               ],
             ),
           ],
