@@ -161,6 +161,20 @@ class CloudSyncSummary {
   int get totalPending => pendingItems.length;
 }
 
+class CloudMonitorSnapshot {
+  const CloudMonitorSnapshot({
+    this.sales = const [],
+    this.expenses = const [],
+    this.products = const [],
+    this.saleItemsBySaleId = const {},
+  });
+
+  final List<Map<String, dynamic>> sales;
+  final List<Map<String, dynamic>> expenses;
+  final List<Map<String, dynamic>> products;
+  final Map<String, List<Map<String, dynamic>>> saleItemsBySaleId;
+}
+
 /// Coordinates Supabase `.db` Storage backups and incremental `sync_queue`
 /// uploads while keeping local SQLite as the offline-first source of truth.
 class CloudSyncService {
@@ -319,6 +333,71 @@ class CloudSyncService {
     } catch (_) {
       // Session is already invalidated once auth.users row is deleted.
     }
+  }
+
+  void notifyLocalChange() {
+    unawaited(tryAutoSync());
+  }
+
+  /// Realtime stream of sales for [shopId] so a second device can watch live.
+  Stream<List<Map<String, dynamic>>> watchShopSales(String shopId) {
+    return _client
+        .from('sales')
+        .stream(primaryKey: ['id'])
+        .eq('shop_id', shopId)
+        .order('created_at', ascending: false)
+        .limit(50);
+  }
+
+  /// Loads recent sales, sale items, expenses, and products from Supabase.
+  Future<CloudMonitorSnapshot> fetchCloudMonitorSnapshot(String shopId) async {
+    final salesRows = await _client
+        .from('sales')
+        .select()
+        .eq('shop_id', shopId)
+        .order('created_at', ascending: false)
+        .limit(50);
+    final sales = List<Map<String, dynamic>>.from(salesRows);
+
+    final saleIds = sales.map((s) => s['id'] as String).toList();
+    final itemsBySale = <String, List<Map<String, dynamic>>>{};
+    if (saleIds.isNotEmpty) {
+      final itemRows = await _client
+          .from('sale_items')
+          .select()
+          .eq('shop_id', shopId)
+          .inFilter('sale_id', saleIds);
+      for (final raw in itemRows) {
+        final item = Map<String, dynamic>.from(raw);
+        final sid = item['sale_id'] as String?;
+        if (sid != null) {
+          itemsBySale.putIfAbsent(sid, () => []).add(item);
+        }
+      }
+    }
+
+    final expenseRows = await _client
+        .from('expenses')
+        .select()
+        .eq('shop_id', shopId)
+        .order('created_at', ascending: false)
+        .limit(50);
+    final expenses = List<Map<String, dynamic>>.from(expenseRows);
+
+    final productRows = await _client
+        .from('products')
+        .select()
+        .eq('shop_id', shopId)
+        .isFilter('deleted_at', null)
+        .order('name', ascending: true);
+    final products = List<Map<String, dynamic>>.from(productRows);
+
+    return CloudMonitorSnapshot(
+      sales: sales,
+      expenses: expenses,
+      products: products,
+      saleItemsBySaleId: itemsBySale,
+    );
   }
 
   /// Best-effort background sync; never throws or blocks offline POS usage.

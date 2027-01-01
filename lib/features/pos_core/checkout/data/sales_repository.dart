@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:hustle_pos/core/database/app_database.dart';
 import 'package:hustle_pos/core/database/database_schema.dart';
+import 'package:hustle_pos/core/sync/cloud_sync_service.dart';
 import 'package:hustle_pos/features/business_setup/domain/business_profile.dart';
 import 'package:hustle_pos/features/groceries/products/data/grocery_repository.dart';
 import 'package:hustle_pos/features/pos_core/checkout/domain/checkout_models.dart';
@@ -103,6 +104,7 @@ class SqliteSalesRepository implements SalesRepository {
         'created_at': now,
       });
     });
+    CloudSyncService.instance.notifyLocalChange();
   }
 
   @override

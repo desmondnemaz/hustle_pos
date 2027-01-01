@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:hustle_pos/core/database/app_database.dart';
 import 'package:hustle_pos/core/database/database_schema.dart';
+import 'package:hustle_pos/core/sync/cloud_sync_service.dart';
 import 'package:hustle_pos/features/groceries/products/domain/grocery_product.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
@@ -90,6 +91,7 @@ class SqliteGroceryRepository implements GroceryRepository {
         'created_at': now,
       });
     });
+    CloudSyncService.instance.notifyLocalChange();
   }
 
   @override
@@ -191,6 +193,7 @@ class SqliteGroceryRepository implements GroceryRepository {
         });
       }
     });
+    CloudSyncService.instance.notifyLocalChange();
   }
 
   @override

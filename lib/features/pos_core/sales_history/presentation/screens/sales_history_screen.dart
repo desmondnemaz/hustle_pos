@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hustle_pos/core/network/supabase_service.dart';
 import 'package:hustle_pos/core/theme/app_spacing.dart';
 import 'package:hustle_pos/core/theme/pos_theme_extension.dart';
 import 'package:hustle_pos/core/utils/responsive.dart';
+import 'package:hustle_pos/core/widgets/live_cloud_monitor_page.dart';
 import 'package:hustle_pos/features/business_setup/domain/business_profile.dart';
 import 'package:hustle_pos/features/pos_core/checkout/domain/checkout_models.dart';
 import 'package:hustle_pos/features/pos_core/receipts/presentation/widgets/receipt_dialog.dart';
@@ -57,6 +59,13 @@ class SalesHistoryScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (SupabaseService.instance.isReady &&
+                      SupabaseService.instance.currentUser != null)
+                    TextButton.icon(
+                      onPressed: () => LiveCloudMonitorPage.show(context),
+                      icon: const Icon(Icons.cloud_done_outlined, size: 18),
+                      label: const Text('Live Cloud'),
+                    ),
                   IconButton(
                     tooltip: 'Refresh sales',
                     onPressed: cubit.load,

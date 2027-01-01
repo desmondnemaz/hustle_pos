@@ -8,6 +8,7 @@ import 'package:hustle_pos/core/theme/app_spacing.dart';
 import 'package:hustle_pos/core/theme/app_theme.dart';
 import 'package:hustle_pos/core/theme/pos_theme_extension.dart';
 import 'package:hustle_pos/core/utils/responsive.dart';
+import 'package:hustle_pos/core/widgets/live_cloud_monitor_page.dart';
 import 'package:hustle_pos/core/widgets/password_reset_dialog.dart';
 import 'package:hustle_pos/core/widgets/pos_feedback.dart';
 import 'package:hustle_pos/features/business_setup/presentation/cubit/business_setup_cubit.dart';
@@ -917,6 +918,13 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,
               children: [
+                FilledButton.tonalIcon(
+                  onPressed: (_busy || !_isOnline)
+                      ? null
+                      : () => LiveCloudMonitorPage.show(context),
+                  icon: const Icon(Icons.monitor_heart_outlined),
+                  label: const Text('Live Cloud Monitor'),
+                ),
                 OutlinedButton.icon(
                   style: AppTheme.cancelButtonStyle(context),
                   onPressed: _busy ? null : _signOut,
