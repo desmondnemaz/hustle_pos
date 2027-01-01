@@ -122,8 +122,8 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       final summary = await CloudSyncService.instance.getSyncSummary();
       final pending = await CloudSyncService.instance.pendingSyncCount();
       final autoSync = await CloudSyncService.instance.isAutoSyncEnabled();
-      final isAdmin =
-          online ? await SupabaseService.instance.isPlatformAdmin() : false;
+    final isAdminAuthorized =
+        online ? await SupabaseService.instance.isAdminSessionAuthorized() : false;
 
       if (!mounted) return;
       setState(() {
@@ -133,7 +133,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
         _syncSummary = summary;
         _pendingSyncCount = pending;
         _autoSyncEnabled = autoSync;
-        _isPlatformAdmin = isAdmin;
+        _isPlatformAdmin = isAdminAuthorized;
         _loading = false;
       });
     } catch (e) {
@@ -478,77 +478,215 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
         ? SupabaseService.instance.currentUser
         : null;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: 'Account & ',
-                style: theme.textTheme.titleLarge,
-              ),
-              TextSpan(
-                text: 'Profile',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  color: colors.primary,
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: 'Account & ',
+                  style: theme.textTheme.titleLarge,
                 ),
+                TextSpan(
+                  text: 'Profile',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    color: colors.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.sm),
+              child: IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(context).pop(),
+                icon: Icon(Icons.close_rounded, color: posColors.danger),
+              ),
+            ),
+          ],
+          bottom: const TabBar(
+            tabs: [
+              Tab(
+                icon: Icon(Icons.storefront_outlined),
+                text: 'Shop Account',
+              ),
+              Tab(
+                icon: Icon(Icons.admin_panel_settings_outlined),
+                text: 'Admin Account',
               ),
             ],
           ),
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.sm),
-            child: IconButton(
-              tooltip: 'Close',
-              onPressed: () => Navigator.of(context).pop(),
-              icon: Icon(Icons.close_rounded, color: posColors.danger),
-            ),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: SingleChildScrollView(
-              padding: context.responsivePagePadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        body: SafeArea(
+          top: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: TabBarView(
                 children: [
-                  if (_error != null) ...[
-                    PosErrorBanner(message: _error!),
-                    const SizedBox(height: AppSpacing.md),
-                  ],
-                  if (!SupabaseConfig.isConfigured ||
-                      !SupabaseService.instance.isReady)
-                    Card(
-                      child: Padding(
-                        padding: AppSpacing.cardPadding,
-                        child: Text(
-                          'Cloud features are not configured in this build. Offline POS and Phone Backups work normally.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    )
-                  else if (user == null)
-                    _buildAuthCard(context)
-                  else if (_loading)
-                    const Padding(
-                      padding: EdgeInsets.all(AppSpacing.xl),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else ...[
-                    _buildProfileCard(context, user.email ?? user.id),
-                    const SizedBox(height: AppSpacing.md),
-                    _buildSyncStatusCard(context),
-                  ],
+                  _buildShopAccountTab(context, user),
+                  _buildAdminAccountTab(context),
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildShopAccountTab(BuildContext context, dynamic user) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return SingleChildScrollView(
+      padding: context.responsivePagePadding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_error != null) ...[
+            PosErrorBanner(message: _error!),
+            const SizedBox(height: AppSpacing.md),
+          ],
+          if (!SupabaseConfig.isConfigured || !SupabaseService.instance.isReady)
+            Card(
+              child: Padding(
+                padding: AppSpacing.cardPadding,
+                child: Text(
+                  'Cloud features are not configured in this build. Offline POS and Phone Backups work normally.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            )
+          else if (user == null)
+            _buildAuthCard(context)
+          else if (_loading)
+            const Padding(
+              padding: EdgeInsets.all(AppSpacing.xl),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else ...[
+            _buildProfileCard(context, user.email ?? user.id),
+            const SizedBox(height: AppSpacing.md),
+            _buildSyncStatusCard(context),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminAccountTab(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final posColors = context.posColors;
+    final adminUser = SupabaseService.instance.isReady
+        ? SupabaseService.instance.currentAdminUser
+        : null;
+
+    return SingleChildScrollView(
+      padding: context.responsivePagePadding,
+      child: Card(
+        child: Padding(
+          padding: AppSpacing.cardPadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: colors.primaryContainer,
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                    ),
+                    child: Icon(
+                      Icons.admin_panel_settings_outlined,
+                      color: colors.primary,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Platform Admin Account',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (adminUser != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _isPlatformAdmin
+                            ? posColors.successContainer
+                            : posColors.warningContainer,
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusSm,
+                        ),
+                      ),
+                      child: Text(
+                        _isPlatformAdmin ? 'ADMIN ACTIVE' : 'PENDING SQL',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: _isPlatformAdmin
+                              ? posColors.success
+                              : posColors.warning,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                adminUser == null
+                    ? 'Admin sign-in is completely separate from your Shop Account. Sign in here to approve shops, manage Pro plans, and waive fees without affecting any shop session.'
+                    : 'Signed in as ${adminUser.email ?? adminUser.id} (isolated from Shop Account).',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  FilledButton.icon(
+                    onPressed: !SupabaseService.instance.isReady
+                        ? null
+                        : () async {
+                            await AdminPortalPage.show(context);
+                            if (mounted) await _refreshState();
+                          },
+                    icon: const Icon(Icons.admin_panel_settings_outlined),
+                    label: Text(
+                      adminUser == null
+                          ? 'Admin Sign In / Register'
+                          : 'Open Admin Portal',
+                    ),
+                  ),
+                  if (adminUser != null)
+                    OutlinedButton.icon(
+                      style: AppTheme.cancelButtonStyle(context),
+                      onPressed: () async {
+                        await SupabaseService.instance.adminSignOut();
+                        if (mounted) await _refreshState();
+                      },
+                      icon: const Icon(Icons.logout_rounded),
+                      label: const Text('Admin Sign Out'),
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -724,14 +862,6 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
                 ),
               ],
             ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        Center(
-          child: TextButton.icon(
-            onPressed: () => AdminPortalPage.show(context),
-            icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
-            label: const Text('Platform Admin Sign In'),
           ),
         ),
       ],
@@ -920,12 +1050,6 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,
               children: [
-                if (_isPlatformAdmin)
-                  FilledButton.tonalIcon(
-                    onPressed: _busy ? null : () => AdminPortalPage.show(context),
-                    icon: const Icon(Icons.admin_panel_settings_outlined),
-                    label: const Text('Admin Portal'),
-                  ),
                 OutlinedButton.icon(
                   style: AppTheme.cancelButtonStyle(context),
                   onPressed: _busy ? null : _signOut,
