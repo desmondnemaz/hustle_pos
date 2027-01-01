@@ -267,7 +267,6 @@ class _PosHomeShell extends StatefulWidget {
 
 class _PosHomeShellState extends State<_PosHomeShell> {
   int _activeTab = 0;
-  bool _isPlatformAdmin = false;
   String? _cloudUserEmail;
   StreamSubscription<AuthState>? _authSub;
 
@@ -289,14 +288,8 @@ class _PosHomeShellState extends State<_PosHomeShell> {
 
   Future<void> _refreshAuthState() async {
     final email = SupabaseService.instance.currentUser?.email;
-    final isAdmin = await SupabaseService.instance.isPlatformAdmin();
-    if (!mounted) return;
-    if (isAdmin != _isPlatformAdmin || email != _cloudUserEmail) {
-      setState(() {
-        _isPlatformAdmin = isAdmin;
-        _cloudUserEmail = email;
-      });
-    }
+    if (!mounted || email == _cloudUserEmail) return;
+    setState(() => _cloudUserEmail = email);
   }
 
   List<_NavDestination> _destinations(bool hasGroceries) {
@@ -383,7 +376,6 @@ class _PosHomeShellState extends State<_PosHomeShell> {
               profile: widget.profile,
               destinations: destinations,
               activeTab: _activeTab,
-              isPlatformAdmin: _isPlatformAdmin,
               cloudUserEmail: _cloudUserEmail,
               onSelect: (index) {
                 Navigator.of(context).pop();
@@ -405,7 +397,6 @@ class _PosHomeShellState extends State<_PosHomeShell> {
                 extended: isDesktop,
                 destinations: destinations,
                 activeTab: _activeTab,
-                isPlatformAdmin: _isPlatformAdmin,
                 cloudUserEmail: _cloudUserEmail,
                 onSelect: _selectTab,
                 onEditModules: widget.onEditModules,
@@ -440,7 +431,6 @@ class _PosSidebar extends StatelessWidget {
     required this.extended,
     required this.destinations,
     required this.activeTab,
-    required this.isPlatformAdmin,
     this.cloudUserEmail,
     required this.onSelect,
     required this.onEditModules,
@@ -450,7 +440,6 @@ class _PosSidebar extends StatelessWidget {
   final bool extended;
   final List<_NavDestination> destinations;
   final int activeTab;
-  final bool isPlatformAdmin;
   final String? cloudUserEmail;
   final ValueChanged<int> onSelect;
   final VoidCallback onEditModules;
@@ -577,13 +566,12 @@ class _PosSidebar extends StatelessWidget {
                   label: 'Backup',
                   onTap: () => BackupRestorePage.show(context),
                 ),
-                if (isPlatformAdmin)
-                  _SidebarActionTile(
-                    extended: extended,
-                    icon: Icons.admin_panel_settings_outlined,
-                    label: 'Admin',
-                    onTap: () => AdminPortalPage.show(context),
-                  ),
+                _SidebarActionTile(
+                  extended: extended,
+                  icon: Icons.admin_panel_settings_outlined,
+                  label: 'Sys Admin',
+                  onTap: () => AdminPortalPage.show(context),
+                ),
                 _SidebarActionTile(
                   extended: extended,
                   icon: Icons.info_outline,
@@ -796,7 +784,6 @@ class _PosDrawer extends StatelessWidget {
     required this.profile,
     required this.destinations,
     required this.activeTab,
-    required this.isPlatformAdmin,
     this.cloudUserEmail,
     required this.onSelect,
     required this.onEditModules,
@@ -805,7 +792,6 @@ class _PosDrawer extends StatelessWidget {
   final BusinessProfile profile;
   final List<_NavDestination> destinations;
   final int activeTab;
-  final bool isPlatformAdmin;
   final String? cloudUserEmail;
   final ValueChanged<int> onSelect;
   final VoidCallback onEditModules;
@@ -981,16 +967,15 @@ class _PosDrawer extends StatelessWidget {
                       BackupRestorePage.show(context);
                     },
                   ),
-                  if (isPlatformAdmin)
-                    ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.admin_panel_settings_outlined),
-                      title: const Text('Admin Portal'),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        AdminPortalPage.show(context);
-                      },
-                    ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.admin_panel_settings_outlined),
+                    title: const Text('System Admin'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      AdminPortalPage.show(context);
+                    },
+                  ),
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.info_outline),
