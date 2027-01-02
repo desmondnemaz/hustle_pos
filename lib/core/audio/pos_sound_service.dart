@@ -109,11 +109,16 @@ class PosSoundService {
       final activeAsset = selectedSound.value.assetPath;
       if (activeAsset == null) return;
       final player = _player ??= AudioPlayer();
-      await player.setPlayerMode(PlayerMode.lowLatency);
-      await player.stop();
-      await player.play(AssetSource(activeAsset));
-    } catch (_) {
-      // Ignore audio errors on headless/test environments or missing optional asset.
+      await player.setReleaseMode(ReleaseMode.stop);
+      if (player.state == PlayerState.playing) {
+        await player.stop();
+      }
+      await player.play(
+        AssetSource(activeAsset),
+        mode: PlayerMode.mediaPlayer,
+      );
+    } catch (e) {
+      debugPrint('PosSoundService error: $e');
     }
   }
 }

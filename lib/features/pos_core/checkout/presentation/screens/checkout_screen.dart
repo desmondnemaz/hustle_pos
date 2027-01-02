@@ -225,17 +225,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                           ),
                                         )
                                         .toList(),
-                                    child: IgnorePointer(
-                                      child: IconButton.outlined(
-                                        onPressed: () {},
-                                        icon: Icon(
-                                          soundOn
-                                              ? Icons.volume_up_rounded
-                                              : Icons.volume_off_rounded,
+                                    child: Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: soundOn
+                                            ? posColors.successContainer
+                                            : posColors.dangerContainer,
+                                        border: Border.all(
                                           color: soundOn
                                               ? posColors.success
                                               : posColors.danger,
                                         ),
+                                      ),
+                                      child: Icon(
+                                        soundOn
+                                            ? Icons.volume_up_rounded
+                                            : Icons.volume_off_rounded,
+                                        size: 20,
+                                        color: soundOn
+                                            ? posColors.success
+                                            : posColors.danger,
                                       ),
                                     ),
                                   );
@@ -743,8 +754,10 @@ class _CartPanel extends StatelessWidget {
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             IconButton(
-                              onPressed: () =>
-                                  cubit.incrementItem(item.productId),
+                              onPressed: () {
+                                PosSoundService.instance.playAddToCart();
+                                cubit.incrementItem(item.productId);
+                              },
                               icon: const Icon(Icons.add_circle_outline),
                               visualDensity: VisualDensity.compact,
                             ),
