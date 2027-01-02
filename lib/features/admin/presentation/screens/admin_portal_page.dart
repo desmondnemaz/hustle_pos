@@ -730,6 +730,8 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                         _approveAllPendingForOwner(group),
                                     onExtendAllPro: () =>
                                         _extendAllProForOwner(group),
+                                    onCustomTrialAll: () =>
+                                        _extendCustomTrialForOwner(group),
                                     buildShopCard: (shop) => _ShopAdminCard(
                                       shop: shop,
                                       busy: _busyAction,
@@ -739,6 +741,8 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                       onReject: () => _rejectShop(shop),
                                       onActivatePro: () =>
                                           _activateOrExtendPro(shop),
+                                      onCustomTrial: () =>
+                                          _grantCustomTrial(shop),
                                       onWaive: () => _waiveFee(shop),
                                       onSetFree: () => _setFree(shop),
                                       onToggleSuspend: () =>
@@ -761,6 +765,8 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                     onReject: () => _rejectShop(shop),
                                     onActivatePro: () =>
                                         _activateOrExtendPro(shop),
+                                    onCustomTrial: () =>
+                                        _grantCustomTrial(shop),
                                     onWaive: () => _waiveFee(shop),
                                     onSetFree: () => _setFree(shop),
                                     onToggleSuspend: () => _toggleSuspend(shop),
@@ -826,6 +832,150 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       PosFeedback.showSuccess(
         context,
         'Approved ${pending.length} shop(s) for ${group.displayName}.',
+      );
+      await _loadPortal();
+    } catch (e) {
+      if (!mounted) return;
+      PosFeedback.showError(context, SupabaseService.friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busyAction = false);
+    }
+  }
+
+  Future<int?> _promptTrialDays(String targetLabel) async {
+    final daysCtrl = TextEditingController(text: '14');
+    String? dialogError;
+    final days = await showDialog<int>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: Text(
+            'Custom Trial / Pro Duration',
+            style: Theme.of(dialogCtx).textTheme.titleLarge,
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Set how many days of Pro Cloud Sync to grant for $targetLabel:',
+                  style: Theme.of(dialogCtx).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [7, 14, 30, 90, 365]
+                      .map(
+                        (d) => ActionChip(
+                          label: Text(d == 365 ? '1 Year' : '$d days'),
+                          onPressed: () {
+                            daysCtrl.text = '$d';
+                            setDialogState(() => dialogError = null);
+                          },
+                        ),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                if (dialogError != null) ...[
+                  PosErrorBanner(message: dialogError!),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+                TextField(
+                  controller: daysCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(4),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Number of Days (1 - 3650)',
+                    prefixIcon: Icon(Icons.timer_outlined),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              style: AppTheme.cancelButtonStyle(dialogCtx),
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final parsed = int.tryParse(daysCtrl.text.trim());
+                if (parsed == null || parsed < 1 || parsed > 3650) {
+                  setDialogState(
+                    () => dialogError = 'Enter between 1 and 3650 days.',
+                  );
+                  return;
+                }
+                Navigator.of(dialogCtx).pop(parsed);
+              },
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      ),
+    );
+    daysCtrl.dispose();
+    return days;
+  }
+
+  Future<void> _grantCustomTrial(CloudShopRecord shop) async {
+    final days = await _promptTrialDays('"${shop.businessName}"');
+    if (days == null || !mounted) return;
+
+    final nowUtc = DateTime.now().toUtc();
+    final baseDate = (shop.subscriptionExpiresAt != null &&
+            shop.subscriptionExpiresAt!.isAfter(DateTime.now()))
+        ? shop.subscriptionExpiresAt!.toUtc()
+        : nowUtc;
+    final nextExpiry = baseDate.add(Duration(days: days));
+    final formatted = DateFormat('MMM d, y').format(nextExpiry.toLocal());
+
+    await _updateShop(
+      shop,
+      {
+        'approval_status': 'approved',
+        if (shop.approvedAt == null) 'approved_at': nowUtc.toIso8601String(),
+        'plan': 'pro',
+        'subscription_expires_at': nextExpiry.toIso8601String(),
+        'is_suspended': false,
+      },
+      '${shop.businessName}: +$days day(s) Pro until $formatted.',
+    );
+  }
+
+  Future<void> _extendCustomTrialForOwner(_OwnerGroup group) async {
+    final days = await _promptTrialDays(
+      'all ${group.shops.length} shop(s) of ${group.displayName}',
+    );
+    if (days == null || !mounted) return;
+
+    final nowUtc = DateTime.now().toUtc();
+    final nextExpiry = nowUtc.add(Duration(days: days));
+    final formatted = DateFormat('MMM d, y').format(nextExpiry.toLocal());
+
+    setState(() => _busyAction = true);
+    try {
+      await SupabaseService.instance.adminClient
+          .from('shops')
+          .update({
+            'approval_status': 'approved',
+            'approved_at': nowUtc.toIso8601String(),
+            'plan': 'pro',
+            'subscription_expires_at': nextExpiry.toIso8601String(),
+            'is_suspended': false,
+          })
+          .inFilter('id', group.shops.map((s) => s.id).toList());
+      if (!mounted) return;
+      PosFeedback.showSuccess(
+        context,
+        'Granted $days day(s) Pro until $formatted for ${group.shops.length} shop(s).',
       );
       await _loadPortal();
     } catch (e) {
@@ -1277,6 +1427,7 @@ class _ShopAdminCard extends StatelessWidget {
     required this.onApprovePro,
     required this.onReject,
     required this.onActivatePro,
+    required this.onCustomTrial,
     required this.onWaive,
     required this.onSetFree,
     required this.onToggleSuspend,
@@ -1288,6 +1439,7 @@ class _ShopAdminCard extends StatelessWidget {
   final VoidCallback onApprovePro;
   final VoidCallback onReject;
   final VoidCallback onActivatePro;
+  final VoidCallback onCustomTrial;
   final VoidCallback onWaive;
   final VoidCallback onSetFree;
   final VoidCallback onToggleSuspend;
@@ -1538,6 +1690,9 @@ class _ShopAdminCard extends StatelessWidget {
                       case 'pro':
                         onActivatePro();
                         break;
+                      case 'trial':
+                        onCustomTrial();
+                        break;
                       case 'waive':
                         onWaive();
                         break;
@@ -1561,6 +1716,10 @@ class _ShopAdminCard extends StatelessWidget {
                     }
                   },
                   itemBuilder: (ctx) => [
+                    const PopupMenuItem(
+                      value: 'trial',
+                      child: Text('Custom Trial / Days'),
+                    ),
                     if (shop.isPendingApproval)
                       PopupMenuItem(
                         value: 'reject',
@@ -1634,6 +1793,7 @@ class _OwnerAdminCard extends StatelessWidget {
     required this.busy,
     required this.onApproveAllPending,
     required this.onExtendAllPro,
+    required this.onCustomTrialAll,
     required this.buildShopCard,
   });
 
@@ -1641,6 +1801,7 @@ class _OwnerAdminCard extends StatelessWidget {
   final bool busy;
   final VoidCallback onApproveAllPending;
   final VoidCallback onExtendAllPro;
+  final VoidCallback onCustomTrialAll;
   final Widget Function(CloudShopRecord shop) buildShopCard;
 
   @override
@@ -1743,6 +1904,11 @@ class _OwnerAdminCard extends StatelessWidget {
                     color: posColors.success,
                   ),
                   label: Text('All Pro +30d (${group.shops.length})'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: busy ? null : onCustomTrialAll,
+                  icon: const Icon(Icons.timer_outlined, size: 16),
+                  label: const Text('Custom Trial'),
                 ),
               ],
             ),
