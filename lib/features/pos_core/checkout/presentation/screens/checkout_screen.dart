@@ -204,22 +204,39 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 ),
                               ),
                               const SizedBox(width: AppSpacing.xs),
-                              ValueListenableBuilder<bool>(
+                              ValueListenableBuilder<PosCartSound>(
                                 valueListenable:
-                                    PosSoundService.instance.enabled,
-                                builder: (context, soundOn, _) {
-                                  return IconButton.outlined(
-                                    tooltip: soundOn
-                                        ? 'Deactivate cart sound'
-                                        : 'Activate cart sound',
-                                    onPressed: PosSoundService.instance.toggle,
-                                    icon: Icon(
-                                      soundOn
-                                          ? Icons.volume_up_rounded
-                                          : Icons.volume_off_rounded,
-                                      color: soundOn
-                                          ? posColors.success
-                                          : posColors.danger,
+                                    PosSoundService.instance.selectedSound,
+                                builder: (context, activeSound, _) {
+                                  final soundOn =
+                                      activeSound != PosCartSound.off;
+                                  return PopupMenuButton<PosCartSound>(
+                                    tooltip: 'Cart sound options',
+                                    onSelected: (choice) =>
+                                        PosSoundService.instance.selectSound(
+                                      choice,
+                                    ),
+                                    itemBuilder: (ctx) => PosCartSound.values
+                                        .map(
+                                          (option) => CheckedPopupMenuItem(
+                                            value: option,
+                                            checked: option == activeSound,
+                                            child: Text(option.label),
+                                          ),
+                                        )
+                                        .toList(),
+                                    child: IgnorePointer(
+                                      child: IconButton.outlined(
+                                        onPressed: () {},
+                                        icon: Icon(
+                                          soundOn
+                                              ? Icons.volume_up_rounded
+                                              : Icons.volume_off_rounded,
+                                          color: soundOn
+                                              ? posColors.success
+                                              : posColors.danger,
+                                        ),
+                                      ),
                                     ),
                                   );
                                 },
