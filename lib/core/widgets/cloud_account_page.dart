@@ -473,9 +473,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
         _error = null;
       });
       try {
-        final businessCubit = context.read<BusinessSetupCubit>();
-      businessCubit.updateBusinessName(shopName);
-      final profile = businessCubit.state.profile;
+        final profile = context.read<BusinessSetupCubit>().state.profile;
         await CloudSyncService.instance.createAdditionalShop(
           profile: profile,
           shopName: nameCtrl.text,
