@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hustle_pos/core/network/supabase_service.dart';
 import 'package:hustle_pos/core/theme/app_spacing.dart';
 import 'package:hustle_pos/core/theme/hustle_pos_wordmark.dart';
 import 'package:hustle_pos/core/theme/pos_theme_extension.dart';
@@ -156,7 +157,14 @@ class WelcomeChoiceScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.md),
                           OutlinedButton.icon(
-                            onPressed: () => CloudAccountPage.show(context),
+                            onPressed: () async {
+                              await CloudAccountPage.show(context);
+                              if (SupabaseService.instance.isReady &&
+                                  SupabaseService.instance.currentUser !=
+                                      null) {
+                                onContinueOffline();
+                              }
+                            },
                             icon: const Icon(Icons.cloud_outlined),
                             label: const Text('Sign In / Register Shop'),
                           ),

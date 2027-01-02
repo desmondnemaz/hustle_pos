@@ -12,6 +12,7 @@ import 'package:hustle_pos/core/widgets/live_cloud_monitor_page.dart';
 import 'package:hustle_pos/core/widgets/password_reset_dialog.dart';
 import 'package:hustle_pos/core/widgets/pos_feedback.dart';
 import 'package:hustle_pos/features/business_setup/presentation/cubit/business_setup_cubit.dart';
+import 'package:hustle_pos/features/business_setup/presentation/cubit/business_setup_state.dart';
 
 /// Dedicated Account & Profile page for Shop Owner sign-in, shop registration,
 /// multi-shop switching, plan/approval status, and Automatic/Manual sync mode.
@@ -118,6 +119,13 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
           : rawProfile;
       final online = await CloudSyncService.instance.isOnline();
       final shop = await CloudSyncService.instance.ensureShopLinked(profile);
+      if (mounted &&
+          shop != null &&
+          rawProfile.businessName.trim().isEmpty &&
+          shop.businessName.trim().isNotEmpty &&
+          shop.businessName != 'HustlePOS Shop') {
+        context.read<BusinessSetupCubit>().updateBusinessName(shop.businessName);
+      }
       final ownedShops = await CloudSyncService.instance.listOwnedShops();
       final summary = await CloudSyncService.instance.getSyncSummary();
       final pending = await CloudSyncService.instance.pendingSyncCount();
@@ -230,7 +238,9 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       await SupabaseService.instance.signUp(email: email, password: password);
       if (!mounted) return;
 
-      final profile = context.read<BusinessSetupCubit>().state.profile;
+      final businessCubit = context.read<BusinessSetupCubit>();
+      businessCubit.updateBusinessName(shopName);
+      final profile = businessCubit.state.profile;
       if (SupabaseService.instance.currentUser != null) {
         await CloudSyncService.instance.registerShop(
           profile: profile,
@@ -463,7 +473,9 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
         _error = null;
       });
       try {
-        final profile = context.read<BusinessSetupCubit>().state.profile;
+        final businessCubit = context.read<BusinessSetupCubit>();
+      businessCubit.updateBusinessName(shopName);
+      final profile = businessCubit.state.profile;
         await CloudSyncService.instance.createAdditionalShop(
           profile: profile,
           shopName: nameCtrl.text,
@@ -579,6 +591,42 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
               child: Center(child: CircularProgressIndicator()),
             )
           else ...[
+            if (context.watch<BusinessSetupCubit>().state.status !=
+                BusinessSetupStatus.completed) ...[
+              Card(
+                color: context.posColors.successContainer,
+                elevation: 0,
+                child: Padding(
+                  padding: AppSpacing.cardPadding,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Account Ready — Next Step',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: context.posColors.success,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Finish setting up your business name, modules, and currency to start selling.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.posColors.success,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      FilledButton.icon(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.arrow_forward_rounded),
+                        label: const Text('Continue to Business Setup'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
             _buildProfileCard(context, user.email ?? user.id),
             const SizedBox(height: AppSpacing.md),
             _buildSyncStatusCard(context),
