@@ -15,7 +15,7 @@ enum PosCartSound {
   ),
   customBeep(
     id: 'custom_beep',
-    label: 'Custom Beep',
+    label: 'Cash Register Beep',
     assetPath: 'sounds/custom_beep.wav',
   ),
   off(
