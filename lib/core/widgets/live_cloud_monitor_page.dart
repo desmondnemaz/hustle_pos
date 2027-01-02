@@ -446,7 +446,7 @@ class _LiveCloudMonitorPageState extends State<LiveCloudMonitorPage> {
     return ListView.separated(
       padding: const EdgeInsets.all(AppSpacing.md),
       itemCount: sales.length,
-      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
       itemBuilder: (context, index) {
         final sale = sales[index];
         final created = DateTime.tryParse(sale['created_at'] as String? ?? '')
@@ -485,7 +485,7 @@ class _LiveCloudMonitorPageState extends State<LiveCloudMonitorPage> {
     return ListView.separated(
       padding: const EdgeInsets.all(AppSpacing.md),
       itemCount: expenses.length,
-      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
       itemBuilder: (context, index) {
         final exp = expenses[index];
         final created = DateTime.tryParse(exp['created_at'] as String? ?? '')
@@ -533,7 +533,7 @@ class _LiveCloudMonitorPageState extends State<LiveCloudMonitorPage> {
     return ListView.separated(
       padding: const EdgeInsets.all(AppSpacing.md),
       itemCount: sorted.length,
-      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
       itemBuilder: (context, index) {
         final p = sorted[index];
         final qty = (p['stock_qty'] as num?)?.toDouble() ?? 0;

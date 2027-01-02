@@ -1067,7 +1067,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
                       setState(() => _autoSyncEnabled = enabled);
                       await CloudSyncService.instance
                           .setAutoSyncEnabled(enabled);
-                      if (!mounted) return;
+                      if (!context.mounted) return;
                       PosFeedback.showSuccess(
                         context,
                         enabled
