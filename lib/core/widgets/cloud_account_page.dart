@@ -406,6 +406,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
                     labelText: 'Phone / WhatsApp Number *',
+                    hintText: 'e.g. +263 77 123 4567',
                   ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
@@ -679,6 +680,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(
                       labelText: 'Phone / WhatsApp Number',
+                      hintText: 'e.g. +263 77 123 4567',
                       prefixIcon: Icon(Icons.phone_outlined),
                     ),
                   ),

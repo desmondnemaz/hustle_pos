@@ -167,14 +167,20 @@ class SupabaseService {
   }
 
   static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-  static final RegExp _phoneDigitsRegex = RegExp(r'^\d{7,15}$');
+  static final RegExp _e164Regex = RegExp(r'^\+[1-9]\d{6,14}$');
+  static final RegExp _localOrPrefixPhoneRegex = RegExp(r'^\d{7,17}$');
 
   static bool isValidEmail(String email) =>
       _emailRegex.hasMatch(email.trim());
 
+  /// Validates local numbers (`077...`, `00263...`) and international E.164
+  /// numbers (`+263 77 123 4567`, `+1 (415) 555-2671`, `+44 7911 123456`).
   static bool isValidPhone(String phone) {
-    final digitsOnly = phone.replaceAll(RegExp(r'[\s\-\(\)\+]'), '');
-    return _phoneDigitsRegex.hasMatch(digitsOnly);
+    final compact = phone.trim().replaceAll(RegExp(r'[\s\-\(\)\.]'), '');
+    if (compact.startsWith('+')) {
+      return _e164Regex.hasMatch(compact);
+    }
+    return _localOrPrefixPhoneRegex.hasMatch(compact);
   }
 
   /// Converts raw Supabase, Storage, and network exceptions into specific,
