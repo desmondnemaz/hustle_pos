@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hustle_pos/core/audio/pos_sound_service.dart';
 import 'package:hustle_pos/core/theme/app_spacing.dart';
 import 'package:hustle_pos/core/theme/app_theme.dart';
 import 'package:hustle_pos/core/theme/pos_theme_extension.dart';
@@ -33,6 +34,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _isGridView = true;
 
   BusinessProfile get profile => widget.profile;
+
+  @override
+  void initState() {
+    super.initState();
+    PosSoundService.instance.ensureLoaded();
+  }
+
+  void _handleAddProduct(CheckoutCubit cubit, GroceryProduct product) {
+    PosSoundService.instance.playAddToCart();
+    cubit.addProduct(product);
+  }
 
   @override
   void dispose() {
@@ -191,6 +203,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                       : Icons.grid_view_outlined,
                                 ),
                               ),
+                              const SizedBox(width: AppSpacing.xs),
+                              ValueListenableBuilder<bool>(
+                                valueListenable:
+                                    PosSoundService.instance.enabled,
+                                builder: (context, soundOn, _) {
+                                  return IconButton.outlined(
+                                    tooltip: soundOn
+                                        ? 'Deactivate cart sound'
+                                        : 'Activate cart sound',
+                                    onPressed: PosSoundService.instance.toggle,
+                                    icon: Icon(
+                                      soundOn
+                                          ? Icons.volume_up_rounded
+                                          : Icons.volume_off_rounded,
+                                      color: soundOn
+                                          ? posColors.success
+                                          : posColors.danger,
+                                    ),
+                                  );
+                                },
+                              ),
                             ],
                           ),
                           const SizedBox(height: AppSpacing.sm),
@@ -260,8 +293,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                             inCartQty: inCartQty,
                                             zigRatePerUsd:
                                                 profile.zigRatePerUsd,
-                                            onTap: () => checkoutCubit
-                                                .addProduct(product),
+                                            onTap: () => _handleAddProduct(
+                                              checkoutCubit,
+                                              product,
+                                            ),
                                           );
                                         },
                                       )
@@ -280,8 +315,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                             inCartQty: inCartQty,
                                             zigRatePerUsd:
                                                 profile.zigRatePerUsd,
-                                            onTap: () => checkoutCubit
-                                                .addProduct(product),
+                                            onTap: () => _handleAddProduct(
+                                              checkoutCubit,
+                                              product,
+                                            ),
                                           );
                                         },
                                       ),
