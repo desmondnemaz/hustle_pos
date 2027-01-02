@@ -166,6 +166,17 @@ class SupabaseService {
     }
   }
 
+  static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+  static final RegExp _phoneDigitsRegex = RegExp(r'^\d{7,15}$');
+
+  static bool isValidEmail(String email) =>
+      _emailRegex.hasMatch(email.trim());
+
+  static bool isValidPhone(String phone) {
+    final digitsOnly = phone.replaceAll(RegExp(r'[\s\-\(\)\+]'), '');
+    return _phoneDigitsRegex.hasMatch(digitsOnly);
+  }
+
   /// Converts raw Supabase, Storage, and network exceptions into specific,
   /// user-friendly error messages.
   static String friendlyError(Object error) {

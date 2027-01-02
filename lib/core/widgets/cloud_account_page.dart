@@ -148,9 +148,15 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
   Future<void> _signIn() async {
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
-    if (email.isEmpty || password.length < 6) {
+    if (!SupabaseService.isValidEmail(email)) {
       setState(() {
-        _error = 'Enter a valid email and a password of at least 6 characters.';
+        _error = 'Enter a valid email address (e.g. name@example.com).';
+      });
+      return;
+    }
+    if (password.length < 6) {
+      setState(() {
+        _error = 'Password must be at least 6 characters.';
       });
       return;
     }
@@ -186,14 +192,24 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
     final password = _passwordCtrl.text;
     final confirm = _confirmPasswordCtrl.text;
 
-    if (shopName.isEmpty || ownerName.isEmpty || ownerPhone.isEmpty) {
-      setState(() {
-        _error = 'Enter your Shop Name, Owner Full Name, and Phone Number.';
-      });
+    if (shopName.isEmpty) {
+      setState(() => _error = 'Enter your Shop / Business Name.');
       return;
     }
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() => _error = 'Enter a valid email address.');
+    if (ownerName.isEmpty) {
+      setState(() => _error = 'Enter the Owner Full Name.');
+      return;
+    }
+    if (!SupabaseService.isValidPhone(ownerPhone)) {
+      setState(
+        () => _error = 'Enter a valid phone number (at least 7 digits).',
+      );
+      return;
+    }
+    if (!SupabaseService.isValidEmail(email)) {
+      setState(
+        () => _error = 'Enter a valid email address (e.g. name@example.com).',
+      );
       return;
     }
     if (password.length < 6) {
@@ -411,12 +427,22 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
             ),
             FilledButton(
               onPressed: () {
-                if (nameCtrl.text.trim().isEmpty ||
-                    ownerCtrl.text.trim().isEmpty ||
-                    phoneCtrl.text.trim().isEmpty) {
+                if (nameCtrl.text.trim().isEmpty) {
+                  setDialogState(
+                    () => dialogError = 'Shop / Business Name is required.',
+                  );
+                  return;
+                }
+                if (ownerCtrl.text.trim().isEmpty) {
+                  setDialogState(
+                    () => dialogError = 'Owner / Manager Name is required.',
+                  );
+                  return;
+                }
+                if (!SupabaseService.isValidPhone(phoneCtrl.text)) {
                   setDialogState(
                     () => dialogError =
-                        'Shop name, owner name, and phone are required.',
+                        'Enter a valid phone number (at least 7 digits).',
                   );
                   return;
                 }

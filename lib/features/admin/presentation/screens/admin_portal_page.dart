@@ -62,9 +62,15 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   Future<void> _adminSignIn() async {
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
-    if (email.isEmpty || !email.contains('@') || password.length < 6) {
+    if (!SupabaseService.isValidEmail(email)) {
       setState(() {
-        _error = 'Enter a valid admin email and password (6+ characters).';
+        _error = 'Enter a valid admin email (e.g. admin@example.com).';
+      });
+      return;
+    }
+    if (password.length < 6) {
+      setState(() {
+        _error = 'Password must be at least 6 characters.';
       });
       return;
     }
@@ -91,8 +97,10 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
     final confirm = _confirmPasswordCtrl.text;
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() => _error = 'Enter a valid email address.');
+    if (!SupabaseService.isValidEmail(email)) {
+      setState(() {
+        _error = 'Enter a valid email address (e.g. admin@example.com).';
+      });
       return;
     }
     if (password.length < 6) {

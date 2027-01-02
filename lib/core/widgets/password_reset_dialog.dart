@@ -67,8 +67,10 @@ class _PasswordResetDialogState extends State<PasswordResetDialog> {
 
   Future<void> _sendCode() async {
     final email = _emailCtrl.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() => _error = 'Enter a valid email address.');
+    if (!SupabaseService.isValidEmail(email)) {
+      setState(
+        () => _error = 'Enter a valid email address (e.g. name@example.com).',
+      );
       return;
     }
 
