@@ -35,6 +35,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   bool _authBusy = false;
   bool _isRegisterMode = false;
   bool _obscurePassword = true;
+  bool _groupByOwner = false;
   String? _error;
   List<CloudShopRecord> _shops = const [];
   String _searchQuery = '';
@@ -681,6 +682,26 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                 ],
                               ),
                             ),
+                            const SizedBox(height: AppSpacing.sm),
+                            SegmentedButton<bool>(
+                              segments: [
+                                ButtonSegment<bool>(
+                                  value: false,
+                                  icon: const Icon(Icons.storefront_outlined),
+                                  label: Text('Shops (${_filteredShops.length})'),
+                                ),
+                                ButtonSegment<bool>(
+                                  value: true,
+                                  icon: const Icon(Icons.groups_outlined),
+                                  label: Text(
+                                    'Owners (${_groupShopsByOwner(_filteredShops).length})',
+                                  ),
+                                ),
+                              ],
+                              selected: {_groupByOwner},
+                              onSelectionChanged: (s) =>
+                                  setState(() => _groupByOwner = s.first),
+                            ),
                             const SizedBox(height: AppSpacing.md),
                             if (_filteredShops.isEmpty)
                               Card(
@@ -693,6 +714,35 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                           ?.copyWith(
                                         color: colors.onSurfaceVariant,
                                       ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (_groupByOwner)
+                              ..._groupShopsByOwner(_filteredShops).map(
+                                (group) => Padding(
+                                  padding: const EdgeInsets.only(
+                                      bottom: AppSpacing.sm),
+                                  child: _OwnerAdminCard(
+                                    group: group,
+                                    busy: _busyAction,
+                                    onApproveAllPending: () =>
+                                        _approveAllPendingForOwner(group),
+                                    onExtendAllPro: () =>
+                                        _extendAllProForOwner(group),
+                                    buildShopCard: (shop) => _ShopAdminCard(
+                                      shop: shop,
+                                      busy: _busyAction,
+                                      onApproveFree: () => _approveShop(shop),
+                                      onApprovePro: () =>
+                                          _approveShop(shop, withPro: true),
+                                      onReject: () => _rejectShop(shop),
+                                      onActivatePro: () =>
+                                          _activateOrExtendPro(shop),
+                                      onWaive: () => _waiveFee(shop),
+                                      onSetFree: () => _setFree(shop),
+                                      onToggleSuspend: () =>
+                                          _toggleSuspend(shop),
                                     ),
                                   ),
                                 ),
@@ -724,6 +774,105 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
         ),
       ),
     );
+  }
+
+  List<_OwnerGroup> _groupShopsByOwner(List<CloudShopRecord> shops) {
+    final grouped = <String, List<CloudShopRecord>>{};
+    for (final shop in shops) {
+      grouped.putIfAbsent(shop.ownerUserId, () => []).add(shop);
+    }
+    return grouped.entries.map((entry) {
+      final list = entry.value;
+      final firstWithContact = list.firstWhere(
+        (s) =>
+            (s.ownerName?.isNotEmpty ?? false) ||
+            (s.ownerEmail?.isNotEmpty ?? false),
+        orElse: () => list.first,
+      );
+      return _OwnerGroup(
+        ownerUserId: entry.key,
+        ownerName: firstWithContact.ownerName,
+        ownerPhone: firstWithContact.ownerPhone,
+        ownerEmail: firstWithContact.ownerEmail,
+        shops: list,
+      );
+    }).toList();
+  }
+
+  Future<void> _approveAllPendingForOwner(_OwnerGroup group) async {
+    final pending = group.shops.where((s) => s.isPendingApproval).toList();
+    if (pending.isEmpty) return;
+    final confirmed = await PosFeedback.confirm(
+      context,
+      title: 'Approve All Pending Shops',
+      message:
+          'Approve all ${pending.length} pending shop(s) for ${group.displayName}?',
+      confirmLabel: 'Approve All (${pending.length})',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _busyAction = true);
+    try {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      await SupabaseService.instance.adminClient
+          .from('shops')
+          .update({
+            'approval_status': 'approved',
+            'approved_at': nowIso,
+            'is_suspended': false,
+          })
+          .inFilter('id', pending.map((s) => s.id).toList());
+      if (!mounted) return;
+      PosFeedback.showSuccess(
+        context,
+        'Approved ${pending.length} shop(s) for ${group.displayName}.',
+      );
+      await _loadPortal();
+    } catch (e) {
+      if (!mounted) return;
+      PosFeedback.showError(context, SupabaseService.friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busyAction = false);
+    }
+  }
+
+  Future<void> _extendAllProForOwner(_OwnerGroup group) async {
+    final nextExpiry = DateTime.now().toUtc().add(const Duration(days: 30));
+    final formatted = DateFormat('MMM d, y').format(nextExpiry.toLocal());
+    final confirmed = await PosFeedback.confirm(
+      context,
+      title: 'Extend Pro (+30d) for All Shops',
+      message:
+          'Approve and activate Pro (+30d until $formatted) for all ${group.shops.length} shop(s) owned by ${group.displayName}?',
+      confirmLabel: 'Activate All (${group.shops.length})',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _busyAction = true);
+    try {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      await SupabaseService.instance.adminClient
+          .from('shops')
+          .update({
+            'approval_status': 'approved',
+            'approved_at': nowIso,
+            'plan': 'pro',
+            'subscription_expires_at': nextExpiry.toIso8601String(),
+            'is_suspended': false,
+          })
+          .inFilter('id', group.shops.map((s) => s.id).toList());
+      if (!mounted) return;
+      PosFeedback.showSuccess(
+        context,
+        'Pro (+30d) activated for all ${group.shops.length} shop(s).',
+      );
+      await _loadPortal();
+    } catch (e) {
+      if (!mounted) return;
+      PosFeedback.showError(context, SupabaseService.friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busyAction = false);
+    }
   }
 
   Widget _buildFilterChip(String label, _ShopFilter value) {
@@ -1449,6 +1598,173 @@ class _ShopAdminCard extends StatelessWidget {
                   ],
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OwnerGroup {
+  const _OwnerGroup({
+    required this.ownerUserId,
+    required this.ownerName,
+    required this.ownerPhone,
+    required this.ownerEmail,
+    required this.shops,
+  });
+
+  final String ownerUserId;
+  final String? ownerName;
+  final String? ownerPhone;
+  final String? ownerEmail;
+  final List<CloudShopRecord> shops;
+
+  String get displayName {
+    if (ownerName != null && ownerName!.trim().isNotEmpty) return ownerName!;
+    if (ownerEmail != null && ownerEmail!.trim().isNotEmpty) return ownerEmail!;
+    return 'Owner #${ownerUserId.substring(0, 8)}';
+  }
+}
+
+class _OwnerAdminCard extends StatelessWidget {
+  const _OwnerAdminCard({
+    required this.group,
+    required this.busy,
+    required this.onApproveAllPending,
+    required this.onExtendAllPro,
+    required this.buildShopCard,
+  });
+
+  final _OwnerGroup group;
+  final bool busy;
+  final VoidCallback onApproveAllPending;
+  final VoidCallback onExtendAllPro;
+  final Widget Function(CloudShopRecord shop) buildShopCard;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final posColors = context.posColors;
+
+    final pendingCount = group.shops.where((s) => s.isPendingApproval).length;
+    final proCount =
+        group.shops.where((s) => !s.isSuspended && s.hasProAccess).length;
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: colors.primaryContainer,
+                  foregroundColor: colors.primary,
+                  child: const Icon(Icons.person_outline_rounded),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        group.displayName,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        '${group.shops.length} shop(s) • $proCount Pro/Waived'
+                        '${pendingCount > 0 ? ' • $pendingCount Pending' : ''}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (group.ownerPhone != null && group.ownerPhone!.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Copy Phone',
+                    icon: const Icon(Icons.phone_outlined, size: 20),
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        ClipboardData(text: group.ownerPhone!),
+                      );
+                      if (!context.mounted) return;
+                      PosFeedback.showSuccess(
+                        context,
+                        'Copied ${group.ownerPhone}',
+                      );
+                    },
+                  ),
+                if (group.ownerEmail != null && group.ownerEmail!.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Copy Email',
+                    icon: const Icon(Icons.email_outlined, size: 20),
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        ClipboardData(text: group.ownerEmail!),
+                      );
+                      if (!context.mounted) return;
+                      PosFeedback.showSuccess(
+                        context,
+                        'Copied ${group.ownerEmail}',
+                      );
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              children: [
+                if (pendingCount > 0)
+                  FilledButton.icon(
+                    onPressed: busy ? null : onApproveAllPending,
+                    icon: const Icon(Icons.done_all_rounded, size: 16),
+                    label: Text('Approve Pending ($pendingCount)'),
+                  ),
+                FilledButton.tonalIcon(
+                  onPressed: busy ? null : onExtendAllPro,
+                  icon: Icon(
+                    Icons.workspace_premium_rounded,
+                    size: 16,
+                    color: posColors.success,
+                  ),
+                  label: Text('All Pro +30d (${group.shops.length})'),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: AppSpacing.xs),
+              title: Text(
+                'Manage ${group.shops.length} shop(s)',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              children: group.shops
+                  .map(
+                    (s) => Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                      child: buildShopCard(s),
+                    ),
+                  )
+                  .toList(),
             ),
           ],
         ),
