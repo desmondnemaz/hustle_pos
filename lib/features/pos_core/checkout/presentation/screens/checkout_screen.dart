@@ -42,8 +42,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   void _handleAddProduct(CheckoutCubit cubit, GroceryProduct product) {
-    PosSoundService.instance.playAddToCart();
     cubit.addProduct(product);
+    PosSoundService.instance.playAddToCart();
   }
 
   @override
@@ -755,8 +755,8 @@ class _CartPanel extends StatelessWidget {
                             ),
                             IconButton(
                               onPressed: () {
-                                PosSoundService.instance.playAddToCart();
                                 cubit.incrementItem(item.productId);
+                                PosSoundService.instance.playAddToCart();
                               },
                               icon: const Icon(Icons.add_circle_outline),
                               visualDensity: VisualDensity.compact,

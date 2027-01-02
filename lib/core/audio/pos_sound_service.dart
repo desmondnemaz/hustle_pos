@@ -53,6 +53,7 @@ class PosSoundService {
       ValueNotifier<PosCartSound>(PosCartSound.scannerBeep);
   AudioPlayer? _player;
   bool _loadedPreference = false;
+  DateTime? _lastPlayedAt;
 
   bool get isEnabled => selectedSound.value != PosCartSound.off;
 
@@ -100,6 +101,12 @@ class PosSoundService {
   void playAddToCart() {
     final asset = selectedSound.value.assetPath;
     if (asset == null) return;
+    final now = DateTime.now();
+    if (_lastPlayedAt != null &&
+        now.difference(_lastPlayedAt!).inMilliseconds < 90) {
+      return;
+    }
+    _lastPlayedAt = now;
     unawaited(_playAsset(asset));
   }
 
@@ -109,13 +116,9 @@ class PosSoundService {
       final activeAsset = selectedSound.value.assetPath;
       if (activeAsset == null) return;
       final player = _player ??= AudioPlayer();
-      await player.setReleaseMode(ReleaseMode.stop);
-      if (player.state == PlayerState.playing) {
-        await player.stop();
-      }
       await player.play(
         AssetSource(activeAsset),
-        mode: PlayerMode.mediaPlayer,
+        mode: PlayerMode.lowLatency,
       );
     } catch (e) {
       debugPrint('PosSoundService error: $e');
